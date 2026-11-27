@@ -68,7 +68,8 @@ public class DocReader {
      * Extracts text using the reader selected by the file extension. PDF page
      * text includes extracted annotation contents; Office extraction follows
      * the format-specific Apache POI extractor. HTML files yield text without
-     * markup, scripts, or styles.
+     * markup, scripts, or styles. Sequences matching {@code \s+} are replaced
+     * by one space in all extracted text.
      *
      * @return extracted text, or an empty string for an unsupported extension
      * @throws Exception if the file cannot be read or parsed
@@ -162,9 +163,7 @@ public class DocReader {
     }
 
     /**
-     * Reads extracted text and splits it into lines. Line boundaries follow
-     * {@link String#lines()} for plain text and the reader's newline splitting
-     * for PDF and Office documents.
+     * Reads normalized extracted text as a single line.
      *
      * @return extracted lines, or an empty list for an unsupported extension
      * @throws Exception if the document cannot be read or parsed

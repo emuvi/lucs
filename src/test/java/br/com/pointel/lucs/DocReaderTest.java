@@ -50,7 +50,7 @@ class DocReaderTest {
         String content = reader.read();
         assertTrue(content.contains("First line for testing"));
         assertTrue(content.contains("Second line with Lucene"));
-        assertEquals(2, reader.readLines().size());
+        assertEquals(List.of("First line for testing Second line with Lucene"), reader.readLines());
         assertEquals("First li", reader.readPreview(8));
         assertEquals(8, reader.getWordCount());
         assertEquals(content.length(), reader.getCharCount());
@@ -65,6 +65,19 @@ class DocReaderTest {
         Files.write(txtPath, new byte[] {'v', 'a', 'l', 'i', 'd', ' ', (byte) 0xC3, '(', ' ', 't', 'e', 'x', 't'});
 
         assertEquals("valid \uFFFD( text", new DocReader(txtPath.toFile()).read());
+    }
+
+    @Test
+    void shouldReplaceEachWhitespaceSequenceInExtractedTextWithOneSpace() throws Exception {
+        Path textPath = tempDir.resolve("whitespace.txt");
+        Files.writeString(textPath, "\t  first\r\n \tsecond\u000B\fthird \n");
+        DocReaderTXT reader = new DocReaderTXT(textPath.toFile());
+
+        assertEquals(" first second third ", reader.read());
+        assertEquals(" first second third ", reader.read(StandardCharsets.UTF_8));
+        assertEquals(List.of(" first second third "), reader.readLines());
+        assertEquals(3, reader.getWordCount());
+        assertEquals(20, reader.getCharCount());
     }
 
     @Test
@@ -90,14 +103,15 @@ class DocReaderTest {
                 <style>.secret { color: red }</style></head><body>
                 <p>Ol&aacute; <b>mundo</b> &amp; <a href="attributevalue">amigos</a></p>
                 <!-- hidden comment --><script>if (a < b) { secretCode(); }</script>
-                <p>Second<br>line</p></body></html>
+                <p>Second<br>line</p><pre> spaced
+                   text</pre></body></html>
                 """);
 
         DocReader reader = new DocReader(htmlPath.toFile());
-        assertEquals("Page title Olá mundo & amigos Second line", reader.read());
+        assertEquals("Page title Olá mundo & amigos Second line spaced text", reader.read());
         assertEquals(List.of(reader.read()), reader.readLines());
         assertEquals("Page", reader.readPreview(4));
-        assertEquals(8, reader.getWordCount());
+        assertEquals(10, reader.getWordCount());
     }
 
     @Test
@@ -152,7 +166,7 @@ class DocReaderTest {
             PDPage page = new PDPage();
             document.addPage(page);
             PDAnnotationText annotation = new PDAnnotationText();
-            annotation.setContents("review comment");
+            annotation.setContents("review  \n\tcomment");
             page.getAnnotations().add(annotation);
             document.save(pdfPath.toFile());
         }
@@ -160,6 +174,8 @@ class DocReaderTest {
         DocReaderPDF reader = new DocReaderPDF(pdfPath.toFile());
         assertTrue(reader.readPage(0).contains("review comment"));
         assertTrue(reader.read().contains("review comment"));
+        assertEquals(reader.readPage(0).replaceAll("\\s+", " "), reader.readPage(0));
+        assertEquals(reader.read().replaceAll("\\s+", " "), reader.read());
         assertThrows(IllegalArgumentException.class, () -> reader.readPage(-1));
         assertThrows(IllegalArgumentException.class, () -> reader.getPageAsImage(1, 72));
     }
@@ -170,7 +186,8 @@ class DocReaderTest {
         try (XWPFDocument doc = new XWPFDocument();
              FileOutputStream out = new FileOutputStream(docxFile)) {
             XWPFParagraph p = doc.createParagraph();
-            p.createRun().setText("Contrato corporativo indexado no H2 Database.");
+            p.createRun().setText("Contrato   corporativo\tindexado no H2 Database.");
+            doc.createParagraph().createRun().setText("Outro parágrafo.");
             doc.write(out);
         }
 
@@ -178,6 +195,8 @@ class DocReaderTest {
         DocReader reader = new DocReader(docxFile);
         String text = reader.read();
         assertTrue(text.contains("Contrato corporativo indexado no H2 Database."));
+        assertTrue(text.contains("Database. Outro parágrafo."));
+        assertEquals(text.replaceAll("\\s+", " "), text);
         assertTrue(reader.getWordCount() >= 6);
     }
 
@@ -206,6 +225,7 @@ class DocReaderTest {
         assertTrue(text.contains("Revenue"));
         assertTrue(text.contains("Quarterly"));
         assertTrue(text.contains("Row 199"));
+        assertEquals(text.replaceAll("\\s+", " "), text);
         assertEquals(2, reader.countPages());
         assertEquals("Test Author", reader.getAuthor());
         assertEquals("Finance workbook", reader.getTitle());
@@ -236,7 +256,7 @@ class DocReaderTest {
             XSLFSlide slide = ppt.createSlide();
             XSLFTextBox box = slide.createTextBox();
             box.setAnchor(new Rectangle(50, 50, 400, 100));
-            box.setText("Presentation about search engine architecture");
+            box.setText("Presentation  about\nsearch engine architecture");
             ppt.createSlide();
             ppt.write(out);
         }
@@ -245,6 +265,7 @@ class DocReaderTest {
         DocReader reader = new DocReader(pptxFile);
         String text = reader.read();
         assertTrue(text.contains("Presentation about search engine architecture"));
+        assertEquals(text.replaceAll("\\s+", " "), text);
         assertEquals(2, reader.countPages());
     }
 

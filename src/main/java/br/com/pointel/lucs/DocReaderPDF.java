@@ -22,7 +22,8 @@ import org.apache.pdfbox.text.PDFTextStripper;
  *
  * <p>Extracted page text includes non-blank annotation contents. This class
  * recognizes files by extension; PDF validity is checked when an operation
- * opens the document.
+ * opens the document. Sequences of whitespace in extracted text are replaced
+ * by a single space.
  */
 public class DocReaderPDF {
     
@@ -50,8 +51,7 @@ public class DocReaderPDF {
 
     /**
      * Extracts text from all pages in page order, including non-blank annotation
-     * contents. Adjacent page texts are separated by a line containing
-     * {@code ---}.
+     * contents. Adjacent page texts are separated by {@code ---}.
      *
      * @return the combined extracted text
      * @throws Exception if the PDF cannot be opened or read
@@ -70,7 +70,7 @@ public class DocReaderPDF {
                 }
                 builder.append(readPage(doc, i));
             }
-            return builder.toString();
+            return DocReaderUtils.normalizeWhitespace(builder.toString());
         }
     }
 
@@ -144,7 +144,7 @@ public class DocReaderPDF {
                             + System.lineSeparator()
                             + comments.toString();
         }
-        return text;
+        return DocReaderUtils.normalizeWhitespace(text);
     }
 
     /**
@@ -167,9 +167,9 @@ public class DocReaderPDF {
         }
     }
     /**
-     * Reads all extracted page text and splits it at line-feed boundaries.
+     * Returns normalized extracted text as a single line.
      *
-     * @return extracted lines in document order
+     * @return the extracted line
      * @throws Exception if the PDF cannot be read
      */
     public List<String> readLines() throws Exception {

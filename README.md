@@ -77,8 +77,9 @@ be indexed, its error is printed and indexing continues with the remaining files
 The command reports counts for each successfully processed category.
 
 HTML (`.htm` and `.html`) is indexed as text, without markup, scripts, or styles;
-character references are decoded. Existing HTML entries are refreshed when their
-file size or modification time changes.
+character references are decoded. For every format, sequences matching Java's
+`\s+` are replaced by one space in extracted text, including line breaks.
+Existing entries are refreshed when their file size or modification time changes.
 
 ### Search an index
 

@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.sql.DriverManager;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -185,6 +186,20 @@ class LucsIntegrationTest {
         for (String token : List.of("styletoken", "attributetoken", "commenttoken", "scripttoken")) {
             assertTrue(Lucs.searchFolder(tempDir, token).isEmpty(), token);
         }
+    }
+
+    @Test
+    void shouldStoreNormalizedExtractedTextInTheIndex() throws Exception {
+        Files.writeString(tempDir.resolve("spaces.txt"), " first\n\t  second\r\nthird ");
+        Lucs.indexFolder(tempDir);
+
+        try (var connection = DriverManager.getConnection(Lucs.getJdbcUrl(tempDir));
+             var statement = connection.createStatement();
+             var result = statement.executeQuery("SELECT CONTENT FROM DOCUMENTS WHERE FILE_PATH = 'spaces.txt'")) {
+            assertTrue(result.next());
+            assertEquals(" first second third ", result.getString(1));
+        }
+        assertEquals(1, Lucs.searchFolder(tempDir, "second").size());
     }
 
     @Test

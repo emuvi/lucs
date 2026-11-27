@@ -41,6 +41,7 @@ import org.xml.sax.InputSource;
  * <p>Recognized extensions are {@code doc}, {@code docx}, {@code xls},
  * {@code xlsx}, {@code ppt}, and {@code pptx}. Detection is extension-based;
  * the file contents are parsed only when a read operation is requested.
+ * Sequences of whitespace in extracted text are replaced by a single space.
  */
 public class DocReaderMSO {
 
@@ -78,13 +79,13 @@ public class DocReaderMSO {
      */
     public String read() throws Exception {
         if (DocReaderMSOUtils.isMSWordFile(path)) {
-            return extractTextFromWord();
+            return DocReaderUtils.normalizeWhitespace(extractTextFromWord());
         }
         if (DocReaderMSOUtils.isMSExcelFile(path)) {
-            return extractTextFromExcel();
+            return DocReaderUtils.normalizeWhitespace(extractTextFromExcel());
         }
         if (DocReaderMSOUtils.isMSPowerPointFile(path)) {
-            return extractTextFromPowerPoint();
+            return DocReaderUtils.normalizeWhitespace(extractTextFromPowerPoint());
         }
         throw new Exception("File type not expected: " + path.getName());
     }
@@ -269,9 +270,9 @@ public class DocReaderMSO {
     }
 
     /**
-     * Extracts document text and splits it at line-feed boundaries.
+     * Returns normalized extracted text as a single line.
      *
-     * @return extracted lines in document order
+     * @return the extracted line
      * @throws Exception if the document cannot be read or parsed
      */
     public List<String> readLines() throws Exception {

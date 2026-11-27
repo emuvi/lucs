@@ -16,7 +16,8 @@ import org.jsoup.Jsoup;
  * character set.
  *
  * <p>Supported extensions are listed by {@link DocReaderTXTUtils}. HTML files
- * are parsed into text; other files are returned as decoded without syntax validation.
+ * are parsed into text; other files are decoded without syntax validation.
+ * Sequences of whitespace in extracted text are replaced by a single space.
  */
 public class DocReaderTXT {
     
@@ -46,7 +47,7 @@ public class DocReaderTXT {
      * Reads the complete file and decodes it as UTF-8. Malformed input bytes are
      * replaced according to the JDK's standard UTF-8 decoder behavior.
      *
-     * @return extracted HTML text, or the raw string content for other files
+     * @return normalized extracted HTML text or decoded text for other files
      * @throws Exception if the file cannot be read
      */
     public String read() throws Exception {
@@ -57,23 +58,22 @@ public class DocReaderTXT {
      * Reads and decodes the complete file using the supplied character set.
      *
      * @param charset character set used to decode the bytes
-     * @return extracted HTML text, or the raw string content for other files
+     * @return normalized extracted HTML text or decoded text for other files
      * @throws Exception if the file cannot be read
      */
     public String read(Charset charset) throws Exception {
         String content = new String(Files.readAllBytes(file.toPath()), charset);
         String extension = FilenameUtils.getExtension(file.getName());
         if (extension.equalsIgnoreCase("htm") || extension.equalsIgnoreCase("html")) {
-            return Jsoup.parse(content).text();
+            content = Jsoup.parse(content).text();
         }
-        return content;
+        return DocReaderUtils.normalizeWhitespace(content);
     }
 
     /**
-     * Reads the file as UTF-8 and returns its lines. Line terminators are not
-     * included in the returned strings, and a trailing terminator adds no extra line.
+     * Reads the file as UTF-8 and returns the normalized text as a single line.
      *
-     * @return lines in file order; an empty file produces an empty list
+     * @return the extracted line, or an empty list for an empty file
      * @throws Exception if the file cannot be read
      */
     public List<String> readLines() throws Exception {
@@ -81,10 +81,11 @@ public class DocReaderTXT {
     }
 
     /**
-     * Reads the file using the supplied character set and returns its lines.
+     * Reads the file using the supplied character set and returns the normalized
+     * text as a single line.
      *
      * @param charset character set used to decode the bytes
-     * @return lines in file order; an empty file produces an empty list
+     * @return the extracted line, or an empty list for an empty file
      * @throws Exception if the file cannot be read
      */
     public List<String> readLines(Charset charset) throws Exception {
