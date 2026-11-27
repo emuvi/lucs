@@ -50,6 +50,8 @@ public class Lucs {
     /** On-disk filename H2 2.x creates for the database named {@value #DB_NAME}. */
     public static final String DB_FILE_NAME = DB_NAME + ".mv.db";
 
+    private static final MemoryGate MEMORY_GATE = new MemoryGate((long) (Runtime.getRuntime().maxMemory() * 0.5));
+
     /**
      * Counts the successfully created, updated, removed, or unchanged files
      * processed during one indexing run. Files that failed are reported through
@@ -190,7 +192,7 @@ public class Lucs {
     /**
      * Creates or updates the index for a folder.
      *
-     * <p>Supported files are scanned recursively, excluding the index directory.
+     * <p>Supported files are scanned recursively, excluding index directories.
      * New files are indexed, files whose size or modification time changed are
      * reindexed, and entries for files that are no longer present are removed.
      * If a file fails, the error is reported to standard error and processing
@@ -255,7 +257,7 @@ public class Lucs {
                 Files.walkFileTree(normalizedFolder, new SimpleFileVisitor<>() {
                     @Override
                     public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-                        if (dir.equals(indexDir)) {
+                        if (!dir.equals(normalizedFolder) && dir.getFileName().toString().equals(INDEX_DIR_NAME)) {
                             return FileVisitResult.SKIP_SUBTREE;
                         }
                         return FileVisitResult.CONTINUE;
@@ -288,7 +290,6 @@ public class Lucs {
                     int threads = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(),
                             Math.max(1, found.size())));
                     ExecutorService pool = Executors.newFixedThreadPool(threads);
-                    MemoryGate gate = new MemoryGate((long) (Runtime.getRuntime().maxMemory() * 0.5));
                     Object lock = new Object();
                     try {
                         List<Future<?>> futures = new ArrayList<>();
@@ -311,7 +312,7 @@ public class Lucs {
                                             && (existing.lastModified() != lastModified || existing.fileSize() != fileSize);
                                     String content = null;
                                     if (existing == null || changed) {
-                                        weight = gate.acquire(estimateHeapCost(file, fileSize));
+                                        weight = MEMORY_GATE.acquire(estimateHeapCost(file, fileSize));
                                         content = extractText(file);
                                     }
                                     synchronized (lock) {
@@ -345,7 +346,7 @@ public class Lucs {
                                             reportIndexFailure(relPath, e, obs);
                                         }
                                     } finally {
-                                        gate.release(weight);
+                                        MEMORY_GATE.release(weight);
                                     }
                             }));
                         }

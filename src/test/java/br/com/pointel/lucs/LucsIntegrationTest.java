@@ -162,6 +162,8 @@ class LucsIntegrationTest {
         Path hiddenDocument = Files.createDirectories(tempDir.resolve(Lucs.INDEX_DIR_NAME))
                 .resolve("hidden.txt");
         Files.writeString(hiddenDocument, "This hiddenindexword must not be indexed.");
+        Path nestedIndex = Files.createDirectories(tempDir.resolve("subfolder").resolve(Lucs.INDEX_DIR_NAME));
+        Files.writeString(nestedIndex.resolve("hidden.txt"), "This nestedindexword must not be indexed.");
 
         List<Path> startedFolders = new CopyOnWriteArrayList<>();
         List<String> indexedFiles = new CopyOnWriteArrayList<>();
@@ -201,6 +203,7 @@ class LucsIntegrationTest {
         assertTrue(errors.isEmpty());
         assertEquals(1, Lucs.searchFolder(tempDir, "lifecycle").size());
         assertTrue(Lucs.searchFolder(tempDir, "hiddenindexword").isEmpty());
+        assertTrue(Lucs.searchFolder(tempDir, "nestedindexword").isEmpty());
     }
 
     @Test

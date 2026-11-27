@@ -34,6 +34,11 @@ working directory. The main window, search results, and indexing monitor are
 independent maximizable windows. Search results show the highest-ranked matches
 first and load further results in batches of 50.
 
+Select multiple folders in the list with Ctrl or Shift, then use `#` to index
+them or Search to search them concurrently. Each indexing operation has its own
+monitor, and each searched folder has its own results window and pagination.
+Folders without an index are reported while indexed folders are still searched.
+
 ## API documentation
 
 Generate the HTML Javadocs with:

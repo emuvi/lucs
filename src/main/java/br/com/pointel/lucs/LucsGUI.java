@@ -27,6 +27,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.concurrent.ExecutionException;
 
 /**
  * Swing graphical interface for managing indexed folders and searching their
@@ -74,7 +75,7 @@ public class LucsGUI extends JFrame {
         top.add(searchField, BorderLayout.CENTER);
         top.add(search, BorderLayout.EAST);
 
-        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         list.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -102,19 +103,28 @@ public class LucsGUI extends JFrame {
     private void addFolder() {
         JFileChooser chooser = new JFileChooser();
         chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        chooser.setMultiSelectionEnabled(true);
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-            Path path = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
-            if (!model.contains(path)) {
-                model.addElement(path);
+            boolean changed = false;
+            for (java.io.File file : chooser.getSelectedFiles()) {
+                Path path = file.toPath().toAbsolutePath().normalize();
+                if (!model.contains(path)) {
+                    model.addElement(path);
+                    changed = true;
+                }
+            }
+            if (changed) {
                 savePaths();
             }
         }
     }
 
     private void removeSelected() {
-        int index = list.getSelectedIndex();
-        if (index >= 0) {
-            model.remove(index);
+        int[] selected = list.getSelectedIndices();
+        if (selected.length > 0) {
+            for (int i = selected.length - 1; i >= 0; i--) {
+                model.remove(selected[i]);
+            }
             savePaths();
         }
     }
@@ -154,12 +164,17 @@ public class LucsGUI extends JFrame {
     }
 
     private void indexSelected() {
-        Path folder = list.getSelectedValue();
-        if (folder == null) {
-            JOptionPane.showMessageDialog(this, "Select a folder from the list.");
+        List<Path> folders = list.getSelectedValuesList();
+        if (folders.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Select one or more folders from the list.");
             return;
         }
-        startIndexing(folder);
+        List<Path> alreadyIndexing = folders.stream().filter(indexing::contains).toList();
+        folders.stream().filter(folder -> !indexing.contains(folder)).forEach(this::startIndexing);
+        if (!alreadyIndexing.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Already indexing:\n" + formatFolders(alreadyIndexing),
+                    "Indexing in progress", JOptionPane.INFORMATION_MESSAGE);
+        }
     }
 
     private void startIndexing(Path folder) {
@@ -168,7 +183,7 @@ public class LucsGUI extends JFrame {
         }
         IndexMonitor monitor = new IndexMonitor(this, folder);
         monitor.setVisible(true);
-        new SwingWorker<Lucs.IndexStats, Void>() {
+        startWorker(new SwingWorker<Lucs.IndexStats, Void>() {
             @Override
             protected Lucs.IndexStats doInBackground() throws Exception {
                 return Lucs.indexFolder(folder, monitor);
@@ -178,14 +193,25 @@ public class LucsGUI extends JFrame {
             protected void done() {
                 indexing.remove(folder);
                 monitor.ended();
+                try {
+                    get();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    JOptionPane.showMessageDialog(LucsGUI.this, "Indexing interrupted: " + folder,
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                } catch (ExecutionException ex) {
+                    JOptionPane.showMessageDialog(LucsGUI.this,
+                            "Indexing failed for " + folder + ": " + ex.getCause(),
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                }
             }
-        }.execute();
+        });
     }
 
     private void search() {
-        Path folder = list.getSelectedValue();
-        if (folder == null) {
-            JOptionPane.showMessageDialog(this, "Select a folder from the list.");
+        List<Path> folders = list.getSelectedValuesList();
+        if (folders.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Select one or more folders from the list.");
             return;
         }
         String text = searchField.getText().trim();
@@ -193,13 +219,27 @@ public class LucsGUI extends JFrame {
             JOptionPane.showMessageDialog(this, "Enter search terms.");
             return;
         }
-        if (!java.nio.file.Files.exists(folder.resolve(Lucs.INDEX_DIR_NAME).resolve(Lucs.DB_FILE_NAME))) {
-            JOptionPane.showMessageDialog(this,
-                    "Folder not indexed yet. Double-click it to index.");
-            return;
-        }
         String[] keys = text.split("\\s+(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)");
-        new SwingWorker<List<Lucs.SearchResult>, Void>() {
+        List<Path> notIndexed = new ArrayList<>();
+        for (Path folder : folders) {
+            if (!java.nio.file.Files.exists(folder.resolve(Lucs.INDEX_DIR_NAME).resolve(Lucs.DB_FILE_NAME))) {
+                notIndexed.add(folder);
+            } else {
+                searchFolder(folder, text, keys, folders.size() > 1);
+            }
+        }
+        if (!notIndexed.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Index these folders before searching:\n" + formatFolders(notIndexed),
+                    "Folders not indexed", JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    private static String formatFolders(List<Path> folders) {
+        return String.join("\n", folders.stream().map(Path::toString).toList());
+    }
+
+    private void searchFolder(Path folder, String text, String[] keys, boolean multipleFolders) {
+        startWorker(new SwingWorker<List<Lucs.SearchResult>, Void>() {
             @Override
             protected List<Lucs.SearchResult> doInBackground() throws Exception {
                 return Lucs.searchFolderPage(folder, 0, SEARCH_PAGE_SIZE + 1, keys);
@@ -210,22 +250,29 @@ public class LucsGUI extends JFrame {
                 try {
                     List<Lucs.SearchResult> results = get();
                     if (results.isEmpty()) {
-                        JOptionPane.showMessageDialog(LucsGUI.this, "No files found.",
+                        JOptionPane.showMessageDialog(LucsGUI.this, "No files found in " + folder + ".",
                                 "No results for: " + text, JOptionPane.INFORMATION_MESSAGE);
                     } else {
-                        showResults(results, text, folder, keys);
+                        showResults(results, text, folder, keys, multipleFolders);
                     }
-                } catch (Exception ex) {
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    JOptionPane.showMessageDialog(LucsGUI.this, "Search failed: " + cause.getMessage(),
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    JOptionPane.showMessageDialog(LucsGUI.this, "Search interrupted for " + folder,
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                } catch (ExecutionException ex) {
+                    JOptionPane.showMessageDialog(LucsGUI.this, "Search failed for " + folder + ": " + ex.getCause(),
                             "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
-        }.execute();
+        });
+    }
+
+    static void startWorker(SwingWorker<?, ?> worker) {
+        Thread.ofVirtual().name("lucs-folder-operation").start(worker);
     }
 
     private void showResults(
-            List<Lucs.SearchResult> firstPage, String query, Path folder, String[] keys) {
+            List<Lucs.SearchResult> firstPage, String query, Path folder, String[] keys, boolean multipleFolders) {
         List<Lucs.SearchResult> loaded = new ArrayList<>();
         DefaultListModel<String> resultModel = new DefaultListModel<>();
         int firstPageSize = Math.min(firstPage.size(), SEARCH_PAGE_SIZE);
@@ -261,7 +308,7 @@ public class LucsGUI extends JFrame {
                 WindowConfig.PADDING, WindowConfig.PADDING, WindowConfig.PADDING, WindowConfig.PADDING));
         content.setPreferredSize(new Dimension(700, 340));
 
-        JFrame resultsWindow = new JFrame("Search: " + query);
+        JFrame resultsWindow = new JFrame("Search: " + query + (multipleFolders ? " - " + folder : ""));
         resultsWindow.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         resultsWindow.setContentPane(content);
         resultsWindow.pack();
@@ -303,7 +350,7 @@ public class LucsGUI extends JFrame {
         int offset = loaded.size();
         loadMore.setEnabled(false);
         loadMore.setText("Loading...");
-        new SwingWorker<List<Lucs.SearchResult>, Void>() {
+        startWorker(new SwingWorker<List<Lucs.SearchResult>, Void>() {
             @Override
             protected List<Lucs.SearchResult> doInBackground() throws Exception {
                 return Lucs.searchFolderPage(folder, offset, SEARCH_PAGE_SIZE + 1, keys);
@@ -326,7 +373,7 @@ public class LucsGUI extends JFrame {
                             + cause.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
-        }.execute();
+        });
     }
 
     private void openPath(Path path) {
