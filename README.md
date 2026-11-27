@@ -52,7 +52,9 @@ a Javadoc JAR when building with `mvn package`.
 
 ## Command-line usage
 
-Both commands take the folder to index or search. The index is stored in a `.lucs` subfolder inside it.
+Both commands take the folder to index or search. The index is stored in a hidden
+`.lucs` subfolder inside it. On Windows, indexing sets the hidden attribute on
+new and existing index folders.
 
 ### Print the version
 

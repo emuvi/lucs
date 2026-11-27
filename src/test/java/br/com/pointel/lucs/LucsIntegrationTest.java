@@ -21,12 +21,39 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class LucsIntegrationTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void shouldCreateHiddenIndexDirectory() throws Exception {
+        Files.writeString(tempDir.resolve("document.txt"), "searchable content");
+
+        Lucs.indexFolder(tempDir);
+
+        assertTrue(Files.isHidden(tempDir.resolve(Lucs.INDEX_DIR_NAME)));
+        assertEquals(1, Lucs.searchFolder(tempDir, "searchable").size());
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void shouldHideExistingIndexDirectoryWhenReindexing() throws Exception {
+        Files.writeString(tempDir.resolve("document.txt"), "searchable content");
+        Lucs.indexFolder(tempDir);
+        Path indexDir = tempDir.resolve(Lucs.INDEX_DIR_NAME);
+        Files.setAttribute(indexDir, "dos:hidden", false);
+        assertFalse(Files.isHidden(indexDir));
+
+        Lucs.indexFolder(tempDir);
+
+        assertTrue(Files.isHidden(indexDir));
+        assertEquals(1, Lucs.searchFolder(tempDir, "searchable").size());
+    }
 
     @Test
     void shouldIndexAndSearchAcrossMultipleFileFormatsAndSubdirectories() throws Exception {

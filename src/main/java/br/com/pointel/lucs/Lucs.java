@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.DosFileAttributeView;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -31,7 +32,7 @@ import java.util.concurrent.TimeUnit;
  * Indexes supported documents in a folder and searches their extracted text.
  *
  * <p>Each index is stored in a {@value #INDEX_DIR_NAME} subdirectory of its
- * source folder. Documents are selected by extension and read by
+ * source folder and is hidden when created or updated. Documents are selected by extension and read by
  * {@link DocReader}. An indexed file is re-read when its size or last-modified
  * time changes; changes that preserve both values are not detected.
  *
@@ -230,8 +231,16 @@ public class Lucs {
 
         Path normalizedFolder = folderPath.toAbsolutePath().normalize();
         Path indexDir = normalizedFolder.resolve(INDEX_DIR_NAME);
-        if (!Files.exists(indexDir)) {
-            Files.createDirectories(indexDir);
+        Files.createDirectories(indexDir);
+        if (!Files.isHidden(indexDir)) {
+            DosFileAttributeView attributes = Files.getFileAttributeView(indexDir, DosFileAttributeView.class);
+            if (attributes == null) {
+                throw new IOException("Cannot hide index directory: " + indexDir);
+            }
+            attributes.setHidden(true);
+            if (!Files.isHidden(indexDir)) {
+                throw new IOException("Cannot hide index directory: " + indexDir);
+            }
         }
 
         obs.onStart(normalizedFolder);
