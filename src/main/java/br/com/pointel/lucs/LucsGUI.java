@@ -14,6 +14,8 @@ import java.util.Set;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -21,10 +23,13 @@ import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.UIManager;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.concurrent.ExecutionException;
@@ -59,11 +64,9 @@ public class LucsGUI extends JFrame {
         JButton add = new JButton("+");
         JButton remove = new JButton("-");
         JButton index = new JButton("#");
-        JButton search = new JButton("Search");
         add.addActionListener(e -> addFolder());
         remove.addActionListener(e -> removeSelected());
         index.addActionListener(e -> indexSelected());
-        search.addActionListener(e -> search());
         searchField.addActionListener(e -> search());
 
         JPanel top = new JPanel(new BorderLayout(WindowConfig.GAP, 0));
@@ -73,7 +76,7 @@ public class LucsGUI extends JFrame {
         leftButtons.add(index);
         top.add(leftButtons, BorderLayout.WEST);
         top.add(searchField, BorderLayout.CENTER);
-        top.add(search, BorderLayout.EAST);
+        top.add(createSearchButtons(this::search, this::showSearchHelp), BorderLayout.EAST);
 
         list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         list.addMouseListener(new MouseAdapter() {
@@ -98,6 +101,98 @@ public class LucsGUI extends JFrame {
         pack();
         WindowConfig.track(this, "main");
         loadPaths();
+    }
+
+    static JPanel createSearchButtons(Runnable searchAction, Runnable helpAction) {
+        JButton search = new JButton("Search");
+        search.addActionListener(e -> searchAction.run());
+        JButton help = new JButton("?");
+        help.setToolTipText("Indexing and search help");
+        help.getAccessibleContext().setAccessibleName("Indexing and search help");
+        help.addActionListener(e -> helpAction.run());
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, WindowConfig.GAP, 0));
+        buttons.add(search);
+        buttons.add(help);
+        return buttons;
+    }
+
+    private void showSearchHelp() {
+        JTextArea text = new JTextArea("""
+                INDEXING
+
+                Use + to add folders, select one or more with Ctrl or Shift, and press # to create or update their indexes. Each folder has its own progress window. Lucs scans the selected folder and its subfolders, excluding any .lucs directories, and stores the index in a hidden .lucs folder inside the selected folder.
+
+                Lucs extracts text from supported PDF, Word, Excel and PowerPoint documents, and text or code files such as .txt, .md, .htm, .html, .php, .phtml, .java, .py and .log. HTML markup, scripts and styles are excluded; whitespace sequences in extracted text are replaced by a single space. Unsupported files are skipped. The original files are not changed.
+
+                Indexing reads multiple documents in parallel. On later runs, new files are added, files with a changed size or modification time are reindexed, and entries for deleted files are removed. Files whose size and modification time both stay the same are not re-read. Run indexing again to include changes before searching.
+
+                The progress window shows created, modified, deleted, unchanged and failed counts. If a file cannot be read, its error is shown and indexing continues. Stop requests cancellation: already processed changes are kept, in-progress work may finish, and unseen files are not removed from the index.
+
+                SEARCHING
+
+                Select one or more indexed folders and enter a query. Use # to create or update an index first. Search uses the most recently indexed file names and extracted text; reindex to pick up changes. Results are ordered by Lucene's BM25 relevance score; use Load more to see further results.
+
+                BASIC TERMS AND PHRASES
+
+                lucene database         Both terms must match.
+                "search engine"         The analyzed words must appear together in order.
+                "rock OR roll"         OR inside quotes is part of the phrase.
+
+                Separate ordinary terms in the search box are combined with AND. Inside a grouped Lucene expression, terms without explicit operators use OR. Text is analyzed into terms, so punctuation and letter case are not matched as an exact whole string.
+
+                BOOLEAN OPERATORS AND GROUPS
+
+                lucene AND search       Both clauses must match.
+                lucene OR database      Either clause may match.
+                lucene AND NOT database Exclude documents matching database.
+                (lucene OR database) AND search
+
+                AND, OR and NOT must be uppercase. You can also use & or && for AND, | or || for OR, and ! for NOT. A negative clause needs a positive clause. Use parentheses to make grouping explicit.
+
+                SEARCHABLE FIELDS
+
+                CONTENT:lucene          Search extracted document text.
+                FILE_NAME:report*       Search the file name.
+                CONTENT:"search engine" Search for a phrase in the text.
+
+                Field names are case-sensitive. Without a field, the search uses both file name and content. File names and content are analyzed into terms, so a field search is not an exact whole-file-name comparison.
+
+                ADVANCED SYNTAX
+
+                CONTENT:search*         * matches zero or more characters.
+                CONTENT:te?t            ? matches one character.
+                CONTENT:lucene~1        Fuzzy match with up to one character edit.
+                CONTENT:"search engine"~2  Allow up to two positions of phrase movement.
+                CONTENT:[apple TO banana]  Inclusive lexicographic term range.
+                lucene^2 OR database    Increase the relevance weight of lucene.
+
+                Escape Lucene special characters with a backslash, for example \\( to treat a parenthesis as query text instead of grouping. The analyzer can discard punctuation. Quoted phrases preserve characters such as & and | rather than treating them as Boolean shortcuts. Invalid queries are reported as errors.
+                """);
+        text.setEditable(false);
+        text.setLineWrap(true);
+        text.setWrapStyleWord(true);
+        text.setFont(UIManager.getFont("Label.font"));
+        text.getAccessibleContext().setAccessibleName("Indexing and search help");
+        text.setCaretPosition(0);
+
+        JDialog dialog = new JDialog(this, "Indexing and search help", true);
+        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        JPanel content = new JPanel(new BorderLayout(0, WindowConfig.GAP));
+        content.setBorder(BorderFactory.createEmptyBorder(
+                WindowConfig.PADDING, WindowConfig.PADDING, WindowConfig.PADDING, WindowConfig.PADDING));
+        content.add(new JScrollPane(text), BorderLayout.CENTER);
+        JButton close = new JButton("Close");
+        close.addActionListener(e -> dialog.dispose());
+        close.registerKeyboardAction(e -> dialog.dispose(), KeyStroke.getKeyStroke("ESCAPE"),
+                JComponent.WHEN_IN_FOCUSED_WINDOW);
+        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        bottom.add(close);
+        content.add(bottom, BorderLayout.SOUTH);
+        content.setPreferredSize(new Dimension(700, 500));
+        dialog.setContentPane(content);
+        dialog.pack();
+        WindowConfig.track(dialog, "searchHelp");
+        dialog.setVisible(true);
     }
 
     private void addFolder() {

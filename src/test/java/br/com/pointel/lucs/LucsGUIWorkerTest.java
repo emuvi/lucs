@@ -10,6 +10,10 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.JButton;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,6 +22,26 @@ class LucsGUIWorkerTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void searchHelpButtonIsAdjacentAndRunsItsOwnAction() throws Exception {
+        AtomicInteger searches = new AtomicInteger();
+        AtomicInteger helpRequests = new AtomicInteger();
+
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel buttons = LucsGUI.createSearchButtons(searches::incrementAndGet, helpRequests::incrementAndGet);
+            assertEquals(2, buttons.getComponentCount());
+            JButton search = (JButton) buttons.getComponent(0);
+            JButton help = (JButton) buttons.getComponent(1);
+            assertEquals("Indexing and search help", help.getAccessibleContext().getAccessibleName());
+            help.doClick();
+            assertEquals(0, searches.get());
+            assertEquals(1, helpRequests.get());
+            search.doClick();
+            assertEquals(1, searches.get());
+            assertEquals(1, helpRequests.get());
+        });
+    }
 
     @Test
     void indexesAndSearchesSelectedFoldersConcurrently() throws Exception {

@@ -38,6 +38,8 @@ Select multiple folders in the list with Ctrl or Shift, then use `#` to index
 them or Search to search them concurrently. Each indexing operation has its own
 monitor, and each searched folder has its own results window and pagination.
 Folders without an index are reported while indexed folders are still searched.
+Use the `?` button beside Search for indexing guidance and detailed query syntax
+and examples.
 
 ## API documentation
 
