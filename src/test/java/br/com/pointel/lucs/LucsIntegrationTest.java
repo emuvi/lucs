@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -23,7 +23,7 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-class LuhxIntegrationTest {
+class LucsIntegrationTest {
 
     @TempDir
     Path tempDir;
@@ -43,28 +43,28 @@ class LuhxIntegrationTest {
         createSampleDocx(subDir.resolve("relatorio.docx").toFile(),
                 "Executive performance report about MemorySegment in Java 21.");
 
-        Luhx.IndexStats stats = Luhx.indexFolder(tempDir);
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir);
         assertEquals(4, stats.created());
         assertEquals(0, stats.modified());
         assertEquals(0, stats.deleted());
         assertEquals(0, stats.unchanged());
 
-        Path dbFile = tempDir.resolve(Luhx.INDEX_DIR_NAME).resolve(Luhx.DB_FILE_NAME);
+        Path dbFile = tempDir.resolve(Lucs.INDEX_DIR_NAME).resolve(Lucs.DB_FILE_NAME);
         assertTrue(Files.exists(dbFile), "The H2 database file should be saved in the folder itself");
 
-        List<Luhx.SearchResult> bm25Results = Luhx.searchFolder(tempDir, "BM25");
+        List<Lucs.SearchResult> bm25Results = Lucs.searchFolder(tempDir, "BM25");
         assertEquals(1, bm25Results.size());
         assertEquals("architecture.txt", bm25Results.get(0).relativePath());
 
-        List<Luhx.SearchResult> pdfResults = Luhx.searchFolder(tempDir, "Transducers");
+        List<Lucs.SearchResult> pdfResults = Lucs.searchFolder(tempDir, "Transducers");
         assertEquals(1, pdfResults.size());
         assertEquals("manual.pdf", pdfResults.get(0).relativePath());
 
-        List<Luhx.SearchResult> docxResults = Luhx.searchFolder(tempDir, "MemorySegment", "Java");
+        List<Lucs.SearchResult> docxResults = Lucs.searchFolder(tempDir, "MemorySegment", "Java");
         assertEquals(1, docxResults.size());
         assertEquals("subfolder/relatorio.docx", docxResults.get(0).relativePath());
 
-        List<Luhx.SearchResult> orResults = Luhx.searchFolder(tempDir, "BM25", "OR", "FTL_INIT");
+        List<Lucs.SearchResult> orResults = Lucs.searchFolder(tempDir, "BM25", "OR", "FTL_INIT");
         assertEquals(2, orResults.size());
     }
 
@@ -74,18 +74,18 @@ class LuhxIntegrationTest {
         Files.writeString(tempDir.resolve("second.txt"), "Another searchable valid document.");
         Files.createFile(tempDir.resolve("empty.docx"));
         List<String> errors = new CopyOnWriteArrayList<>();
-        Luhx.IndexObserver observer = new Luhx.IndexObserver() {
+        Lucs.IndexObserver observer = new Lucs.IndexObserver() {
             @Override
             public void onError(String relativePath, Exception error) {
                 errors.add(relativePath);
             }
         };
 
-        Luhx.IndexStats stats = Luhx.indexFolder(tempDir, observer);
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir, observer);
 
-        assertEquals(new Luhx.IndexStats(2, 0, 0, 0), stats);
+        assertEquals(new Lucs.IndexStats(2, 0, 0, 0), stats);
         assertEquals(List.of("empty.docx"), errors);
-        assertEquals(2, Luhx.searchFolder(tempDir, "searchable").size());
+        assertEquals(2, Lucs.searchFolder(tempDir, "searchable").size());
     }
 
     @Test
@@ -93,17 +93,17 @@ class LuhxIntegrationTest {
         Files.writeString(tempDir.resolve("first.txt"), "ranking ranking ranking");
         Files.writeString(tempDir.resolve("second.txt"), "ranking ranking");
         Files.writeString(tempDir.resolve("third.txt"), "ranking");
-        Luhx.indexFolder(tempDir);
+        Lucs.indexFolder(tempDir);
 
-        List<Luhx.SearchResult> allResults = Luhx.searchFolder(tempDir, "ranking");
-        List<Luhx.SearchResult> firstPage = Luhx.searchFolderPage(tempDir, 0, 2, "ranking");
-        List<Luhx.SearchResult> secondPage = Luhx.searchFolderPage(tempDir, 2, 2, "ranking");
+        List<Lucs.SearchResult> allResults = Lucs.searchFolder(tempDir, "ranking");
+        List<Lucs.SearchResult> firstPage = Lucs.searchFolderPage(tempDir, 0, 2, "ranking");
+        List<Lucs.SearchResult> secondPage = Lucs.searchFolderPage(tempDir, 2, 2, "ranking");
 
         assertEquals(2, firstPage.size());
         assertEquals(1, secondPage.size());
         assertEquals(allResults, java.util.stream.Stream.concat(
                 firstPage.stream(), secondPage.stream()).toList());
-        assertTrue(Luhx.searchFolderPage(tempDir, 3, 2, "ranking").isEmpty());
+        assertTrue(Lucs.searchFolderPage(tempDir, 3, 2, "ranking").isEmpty());
     }
 
     @Test
@@ -112,36 +112,36 @@ class LuhxIntegrationTest {
         Files.writeString(tempDir.resolve("b.txt"), "sharedtiebreak alpha rock & roll");
         Files.writeString(tempDir.resolve("c.txt"), "beta only");
         Files.writeString(tempDir.resolve("d.txt"), "rock plus roll");
-        Luhx.indexFolder(tempDir);
+        Lucs.indexFolder(tempDir);
 
-        List<Luhx.SearchResult> tiedResults = Luhx.searchFolder(tempDir, "sharedtiebreak");
+        List<Lucs.SearchResult> tiedResults = Lucs.searchFolder(tempDir, "sharedtiebreak");
         assertEquals(List.of("a.txt", "b.txt"),
-                tiedResults.stream().map(Luhx.SearchResult::relativePath).toList());
+                tiedResults.stream().map(Lucs.SearchResult::relativePath).toList());
 
-        List<Luhx.SearchResult> aliasResults = Luhx.searchFolder(tempDir, "alpha || beta");
+        List<Lucs.SearchResult> aliasResults = Lucs.searchFolder(tempDir, "alpha || beta");
         assertEquals(3, aliasResults.size());
 
-        List<Luhx.SearchResult> phraseResults = Luhx.searchFolder(tempDir, "\"rock & roll\"");
+        List<Lucs.SearchResult> phraseResults = Lucs.searchFolder(tempDir, "\"rock & roll\"");
         assertEquals(List.of("a.txt", "b.txt"),
-                phraseResults.stream().map(Luhx.SearchResult::relativePath).toList());
+                phraseResults.stream().map(Lucs.SearchResult::relativePath).toList());
     }
 
     @Test
     void shouldReindexSameSizeFilesWhenTheirModificationTimeChanges() throws Exception {
         Path document = tempDir.resolve("changing.txt");
         Files.writeString(document, "oldtoken stable");
-        Luhx.indexFolder(tempDir);
+        Lucs.indexFolder(tempDir);
 
         long changedTime = Files.getLastModifiedTime(document).toMillis() + 60_000;
         Files.writeString(document, "newtoken stable");
         Files.setLastModifiedTime(document, FileTime.fromMillis(changedTime));
 
-        Luhx.IndexStats stats = Luhx.indexFolder(tempDir);
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir);
 
-        assertEquals(new Luhx.IndexStats(0, 1, 0, 0), stats);
-        assertTrue(Luhx.searchFolder(tempDir, "oldtoken").isEmpty());
-        assertEquals(List.of("changing.txt"), Luhx.searchFolder(tempDir, "newtoken").stream()
-                .map(Luhx.SearchResult::relativePath).toList());
+        assertEquals(new Lucs.IndexStats(0, 1, 0, 0), stats);
+        assertTrue(Lucs.searchFolder(tempDir, "oldtoken").isEmpty());
+        assertEquals(List.of("changing.txt"), Lucs.searchFolder(tempDir, "newtoken").stream()
+                .map(Lucs.SearchResult::relativePath).toList());
     }
 
     @Test
@@ -149,33 +149,33 @@ class LuhxIntegrationTest {
         for (int i = 0; i < 130; i++) {
             Files.writeString(tempDir.resolve("doc" + i + ".txt"), "manyhits");
         }
-        Luhx.indexFolder(tempDir);
+        Lucs.indexFolder(tempDir);
 
-        assertEquals(130, Luhx.searchFolder(tempDir, "manyhits").size());
-        assertEquals(30, Luhx.searchFolderPage(tempDir, 100, 50, "manyhits").size());
+        assertEquals(130, Lucs.searchFolder(tempDir, "manyhits").size());
+        assertEquals(30, Lucs.searchFolderPage(tempDir, 100, 50, "manyhits").size());
     }
 
     @Test
     void shouldReportIndexLifecycleAndExcludeTheIndexDirectory() throws Exception {
         Path document = tempDir.resolve("visible.txt");
         Files.writeString(document, "A searchable lifecycle document.");
-        Path hiddenDocument = Files.createDirectories(tempDir.resolve(Luhx.INDEX_DIR_NAME))
+        Path hiddenDocument = Files.createDirectories(tempDir.resolve(Lucs.INDEX_DIR_NAME))
                 .resolve("hidden.txt");
         Files.writeString(hiddenDocument, "This hiddenindexword must not be indexed.");
 
         List<Path> startedFolders = new CopyOnWriteArrayList<>();
         List<String> indexedFiles = new CopyOnWriteArrayList<>();
-        List<Luhx.IndexAction> actions = new CopyOnWriteArrayList<>();
-        List<Luhx.IndexStats> finishedStats = new CopyOnWriteArrayList<>();
+        List<Lucs.IndexAction> actions = new CopyOnWriteArrayList<>();
+        List<Lucs.IndexStats> finishedStats = new CopyOnWriteArrayList<>();
         List<String> errors = new CopyOnWriteArrayList<>();
-        Luhx.IndexObserver observer = new Luhx.IndexObserver() {
+        Lucs.IndexObserver observer = new Lucs.IndexObserver() {
             @Override
             public void onStart(Path folder) {
                 startedFolders.add(folder);
             }
 
             @Override
-            public void onFile(String relativePath, Luhx.IndexAction action) {
+            public void onFile(String relativePath, Lucs.IndexAction action) {
                 indexedFiles.add(relativePath);
                 actions.add(action);
             }
@@ -186,60 +186,60 @@ class LuhxIntegrationTest {
             }
 
             @Override
-            public void onFinish(Luhx.IndexStats stats) {
+            public void onFinish(Lucs.IndexStats stats) {
                 finishedStats.add(stats);
             }
         };
 
-        Luhx.IndexStats stats = Luhx.indexFolder(tempDir, observer);
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir, observer);
 
-        assertEquals(new Luhx.IndexStats(1, 0, 0, 0), stats);
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), stats);
         assertEquals(List.of(tempDir.toAbsolutePath().normalize()), startedFolders);
         assertEquals(List.of("visible.txt"), indexedFiles);
-        assertEquals(List.of(Luhx.IndexAction.CREATED), actions);
+        assertEquals(List.of(Lucs.IndexAction.CREATED), actions);
         assertEquals(List.of(stats), finishedStats);
         assertTrue(errors.isEmpty());
-        assertEquals(1, Luhx.searchFolder(tempDir, "lifecycle").size());
-        assertTrue(Luhx.searchFolder(tempDir, "hiddenindexword").isEmpty());
+        assertEquals(1, Lucs.searchFolder(tempDir, "lifecycle").size());
+        assertTrue(Lucs.searchFolder(tempDir, "hiddenindexword").isEmpty());
     }
 
     @Test
     void shouldPreserveTheExistingIndexWhenIndexingIsCancelled() throws Exception {
         Path originalDocument = tempDir.resolve("original.txt");
         Files.writeString(originalDocument, "previouslyindexedword remains in the index.");
-        Luhx.indexFolder(tempDir);
+        Lucs.indexFolder(tempDir);
 
         Files.delete(originalDocument);
         Files.writeString(tempDir.resolve("new.txt"), "newlycreatedword must wait for indexing.");
 
-        List<Luhx.IndexStats> cancelledStats = new CopyOnWriteArrayList<>();
-        List<Luhx.IndexStats> finishedStats = new CopyOnWriteArrayList<>();
-        Luhx.IndexObserver observer = new Luhx.IndexObserver() {
+        List<Lucs.IndexStats> cancelledStats = new CopyOnWriteArrayList<>();
+        List<Lucs.IndexStats> finishedStats = new CopyOnWriteArrayList<>();
+        Lucs.IndexObserver observer = new Lucs.IndexObserver() {
             @Override
             public boolean isCancelled() {
                 return true;
             }
 
             @Override
-            public void onCancel(Luhx.IndexStats stats) {
+            public void onCancel(Lucs.IndexStats stats) {
                 cancelledStats.add(stats);
             }
 
             @Override
-            public void onFinish(Luhx.IndexStats stats) {
+            public void onFinish(Lucs.IndexStats stats) {
                 finishedStats.add(stats);
             }
         };
 
-        Luhx.IndexStats stats = Luhx.indexFolder(tempDir, observer);
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir, observer);
 
-        assertEquals(new Luhx.IndexStats(0, 0, 0, 0), stats);
+        assertEquals(new Lucs.IndexStats(0, 0, 0, 0), stats);
         assertEquals(List.of(stats), cancelledStats);
         assertTrue(finishedStats.isEmpty());
-        List<Luhx.SearchResult> priorResults = Luhx.searchFolder(tempDir, "previouslyindexedword");
+        List<Lucs.SearchResult> priorResults = Lucs.searchFolder(tempDir, "previouslyindexedword");
         assertEquals(1, priorResults.size());
         assertFalse(Files.exists(priorResults.get(0).file()));
-        assertTrue(Luhx.searchFolder(tempDir, "newlycreatedword").isEmpty());
+        assertTrue(Lucs.searchFolder(tempDir, "newlycreatedword").isEmpty());
     }
 
     @Test
@@ -253,17 +253,17 @@ class LuhxIntegrationTest {
         Files.writeString(doc3, "Temporary document containing the word ephemeral.");
 
         // 1. Initial indexing
-        Luhx.IndexStats initialStats = Luhx.indexFolder(tempDir);
+        Lucs.IndexStats initialStats = Lucs.indexFolder(tempDir);
         assertEquals(3, initialStats.created());
         assertEquals(0, initialStats.modified());
         assertEquals(0, initialStats.deleted());
         assertEquals(0, initialStats.unchanged());
 
-        assertEquals(1, Luhx.searchFolder(tempDir, "ephemeral").size());
-        assertEquals(1, Luhx.searchFolder(tempDir, "native").size());
+        assertEquals(1, Lucs.searchFolder(tempDir, "ephemeral").size());
+        assertEquals(1, Lucs.searchFolder(tempDir, "native").size());
 
         // 2. Reindexing without any file changes
-        Luhx.IndexStats unchangedStats = Luhx.indexFolder(tempDir);
+        Lucs.IndexStats unchangedStats = Lucs.indexFolder(tempDir);
         assertEquals(0, unchangedStats.created());
         assertEquals(0, unchangedStats.modified());
         assertEquals(0, unchangedStats.deleted());
@@ -278,26 +278,26 @@ class LuhxIntegrationTest {
 
         Files.delete(doc3);
 
-        Luhx.IndexStats updatedStats = Luhx.indexFolder(tempDir);
+        Lucs.IndexStats updatedStats = Lucs.indexFolder(tempDir);
         assertEquals(1, updatedStats.created(), "Should detect 1 created file (doc4.txt)");
         assertEquals(1, updatedStats.modified(), "Should detect 1 modified file (doc1.txt)");
         assertEquals(1, updatedStats.deleted(), "Should detect 1 deleted file (doc3.txt)");
         assertEquals(1, updatedStats.unchanged(), "Should keep 1 unchanged file (doc2.txt)");
 
         // Verify that the created file can be found
-        List<Luhx.SearchResult> createdSearch = Luhx.searchFolder(tempDir, "encryption");
+        List<Lucs.SearchResult> createdSearch = Lucs.searchFolder(tempDir, "encryption");
         assertEquals(1, createdSearch.size());
         assertEquals("doc4.txt", createdSearch.get(0).relativePath());
 
         // Verify that the modified file matches its new content, not the old content
-        List<Luhx.SearchResult> modifiedNewTerm = Luhx.searchFolder(tempDir, "distributed");
+        List<Lucs.SearchResult> modifiedNewTerm = Lucs.searchFolder(tempDir, "distributed");
         assertEquals(1, modifiedNewTerm.size());
         assertEquals("doc1.txt", modifiedNewTerm.get(0).relativePath());
-        assertTrue(Luhx.searchFolder(tempDir, "native").isEmpty(),
+        assertTrue(Lucs.searchFolder(tempDir, "native").isEmpty(),
                 "The old term from the modified file should no longer return the document");
 
         // Verify that the deleted file no longer appears in search results
-        assertTrue(Luhx.searchFolder(tempDir, "ephemeral").isEmpty(),
+        assertTrue(Lucs.searchFolder(tempDir, "ephemeral").isEmpty(),
                 "The deleted file should no longer appear in search results");
     }
 
@@ -311,7 +311,7 @@ class LuhxIntegrationTest {
         try {
             System.setErr(new PrintStream(errorBuffer, true, StandardCharsets.UTF_8));
 
-            Luhx.IndexStats stats = Luhx.indexFolder(tempDir, new Luhx.IndexObserver() {
+            Lucs.IndexStats stats = Lucs.indexFolder(tempDir, new Lucs.IndexObserver() {
                 @Override
                 public void onError(String relativePath, Exception error) {
                     failedFiles.add(relativePath);
@@ -319,7 +319,7 @@ class LuhxIntegrationTest {
             });
 
             assertEquals(1, stats.created());
-            assertEquals(1, Luhx.searchFolder(tempDir, "searchable").size());
+            assertEquals(1, Lucs.searchFolder(tempDir, "searchable").size());
             assertTrue(failedFiles.contains("broken.pdf"));
             assertTrue(errorBuffer.toString(StandardCharsets.UTF_8).contains("Failed to index broken.pdf"));
         } finally {
@@ -338,11 +338,11 @@ class LuhxIntegrationTest {
         try {
             System.setErr(new PrintStream(errorBuffer, true, StandardCharsets.UTF_8));
 
-            Luhx.IndexStats stats = Luhx.indexFolder(tempDir, new Luhx.IndexObserver() {
+            Lucs.IndexStats stats = Lucs.indexFolder(tempDir, new Lucs.IndexObserver() {
                 @Override
-                public void onFile(String relativePath, Luhx.IndexAction action) {
+                public void onFile(String relativePath, Lucs.IndexAction action) {
                     if (relativePath.equals("worker-error.txt")
-                            && action == Luhx.IndexAction.CREATED
+                            && action == Lucs.IndexAction.CREATED
                             && injectedFailure.compareAndSet(false, true)) {
                         throw new AssertionError("Unexpected worker failure");
                     }
@@ -355,7 +355,7 @@ class LuhxIntegrationTest {
             });
 
             assertEquals(2, stats.created());
-            assertEquals(1, Luhx.searchFolder(tempDir, "searchable").size());
+            assertEquals(1, Lucs.searchFolder(tempDir, "searchable").size());
             assertEquals(1, failedFiles.size());
             assertTrue(errorBuffer.toString(StandardCharsets.UTF_8).contains("Failed to index worker-error.txt"));
         } finally {
@@ -366,25 +366,25 @@ class LuhxIntegrationTest {
     @Test
     void shouldExecuteCliCommandsViaMainMethod() throws Exception {
         Path file = tempDir.resolve("cli_test.txt");
-        Files.writeString(file, "Command-line test with Luhx and a unique keyword.");
+        Files.writeString(file, "Command-line test with Lucs and a unique keyword.");
 
         PrintStream originalOut = System.out;
         ByteArrayOutputStream outBuffer = new ByteArrayOutputStream();
         try {
             System.setOut(new PrintStream(outBuffer, true, StandardCharsets.UTF_8));
 
-            Luhx.main(new String[]{"--index", tempDir.toString()});
+            Lucs.main(new String[]{"--index", tempDir.toString()});
             String indexOutput = outBuffer.toString(StandardCharsets.UTF_8);
             assertTrue(indexOutput.contains("Created: 1"));
 
             outBuffer.reset();
-            LuhxCMD.main(new String[]{"--search", tempDir.toString(), "unique"});
+            LucsCMD.main(new String[]{"--search", tempDir.toString(), "unique"});
             String searchOutput = outBuffer.toString(StandardCharsets.UTF_8);
             assertTrue(searchOutput.contains("Files found (1):"));
             assertTrue(searchOutput.contains("cli_test.txt"));
 
             outBuffer.reset();
-            LuhxCMD.main(new String[]{"--search", tempDir.toString(), "nonexistent"});
+            LucsCMD.main(new String[]{"--search", tempDir.toString(), "nonexistent"});
             String emptySearchOutput = outBuffer.toString(StandardCharsets.UTF_8);
             assertTrue(emptySearchOutput.contains("No files found for: nonexistent"));
             assertFalse(emptySearchOutput.contains("cli_test.txt"));

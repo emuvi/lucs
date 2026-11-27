@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 /**
  * Package-private text operations shared by the document readers.

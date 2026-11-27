@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 import com.formdev.flatlaf.FlatLightLaf;
 import java.awt.BorderLayout;
@@ -36,7 +36,7 @@ import java.awt.event.MouseEvent;
  * working directory. Indexing and search operations run off the event-dispatch
  * thread so the interface remains responsive.
  */
-public class LuhxGUI extends JFrame {
+public class LucsGUI extends JFrame {
 
     private static final String PATHS_FILE = "paths.ini";
     private static final int SEARCH_PAGE_SIZE = 50;
@@ -51,8 +51,8 @@ public class LuhxGUI extends JFrame {
      *
      * <p>Construct and show this window on the Swing event-dispatch thread.
      */
-    public LuhxGUI() {
-        super("Luhx");
+    public LucsGUI() {
+        super("Lucs");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
 
         JButton add = new JButton("+");
@@ -168,10 +168,10 @@ public class LuhxGUI extends JFrame {
         }
         IndexMonitor monitor = new IndexMonitor(this, folder);
         monitor.setVisible(true);
-        new SwingWorker<Luhx.IndexStats, Void>() {
+        new SwingWorker<Lucs.IndexStats, Void>() {
             @Override
-            protected Luhx.IndexStats doInBackground() throws Exception {
-                return Luhx.indexFolder(folder, monitor);
+            protected Lucs.IndexStats doInBackground() throws Exception {
+                return Lucs.indexFolder(folder, monitor);
             }
 
             @Override
@@ -193,31 +193,31 @@ public class LuhxGUI extends JFrame {
             JOptionPane.showMessageDialog(this, "Enter search terms.");
             return;
         }
-        if (!java.nio.file.Files.exists(folder.resolve(Luhx.INDEX_DIR_NAME).resolve(Luhx.DB_FILE_NAME))) {
+        if (!java.nio.file.Files.exists(folder.resolve(Lucs.INDEX_DIR_NAME).resolve(Lucs.DB_FILE_NAME))) {
             JOptionPane.showMessageDialog(this,
                     "Folder not indexed yet. Double-click it to index.");
             return;
         }
         String[] keys = text.split("\\s+(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)");
-        new SwingWorker<List<Luhx.SearchResult>, Void>() {
+        new SwingWorker<List<Lucs.SearchResult>, Void>() {
             @Override
-            protected List<Luhx.SearchResult> doInBackground() throws Exception {
-                return Luhx.searchFolderPage(folder, 0, SEARCH_PAGE_SIZE + 1, keys);
+            protected List<Lucs.SearchResult> doInBackground() throws Exception {
+                return Lucs.searchFolderPage(folder, 0, SEARCH_PAGE_SIZE + 1, keys);
             }
 
             @Override
             protected void done() {
                 try {
-                    List<Luhx.SearchResult> results = get();
+                    List<Lucs.SearchResult> results = get();
                     if (results.isEmpty()) {
-                        JOptionPane.showMessageDialog(LuhxGUI.this, "No files found.",
+                        JOptionPane.showMessageDialog(LucsGUI.this, "No files found.",
                                 "No results for: " + text, JOptionPane.INFORMATION_MESSAGE);
                     } else {
                         showResults(results, text, folder, keys);
                     }
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    JOptionPane.showMessageDialog(LuhxGUI.this, "Search failed: " + cause.getMessage(),
+                    JOptionPane.showMessageDialog(LucsGUI.this, "Search failed: " + cause.getMessage(),
                             "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
@@ -225,8 +225,8 @@ public class LuhxGUI extends JFrame {
     }
 
     private void showResults(
-            List<Luhx.SearchResult> firstPage, String query, Path folder, String[] keys) {
-        List<Luhx.SearchResult> loaded = new ArrayList<>();
+            List<Lucs.SearchResult> firstPage, String query, Path folder, String[] keys) {
+        List<Lucs.SearchResult> loaded = new ArrayList<>();
         DefaultListModel<String> resultModel = new DefaultListModel<>();
         int firstPageSize = Math.min(firstPage.size(), SEARCH_PAGE_SIZE);
         for (int i = 0; i < firstPageSize; i++) {
@@ -270,8 +270,8 @@ public class LuhxGUI extends JFrame {
     }
 
     private static void addResult(
-            Luhx.SearchResult result, Path searchRoot,
-            List<Luhx.SearchResult> loaded, DefaultListModel<String> model) {
+            Lucs.SearchResult result, Path searchRoot,
+            List<Lucs.SearchResult> loaded, DefaultListModel<String> model) {
         loaded.add(result);
         Path file = result.file();
         StringBuilder label = new StringBuilder(String.format("[%.4f]: %s ",
@@ -296,23 +296,23 @@ public class LuhxGUI extends JFrame {
     private void loadMoreResults(
             Path folder,
             String[] keys,
-            List<Luhx.SearchResult> loaded,
+            List<Lucs.SearchResult> loaded,
             DefaultListModel<String> model,
             JLabel status,
             JButton loadMore) {
         int offset = loaded.size();
         loadMore.setEnabled(false);
         loadMore.setText("Loading...");
-        new SwingWorker<List<Luhx.SearchResult>, Void>() {
+        new SwingWorker<List<Lucs.SearchResult>, Void>() {
             @Override
-            protected List<Luhx.SearchResult> doInBackground() throws Exception {
-                return Luhx.searchFolderPage(folder, offset, SEARCH_PAGE_SIZE + 1, keys);
+            protected List<Lucs.SearchResult> doInBackground() throws Exception {
+                return Lucs.searchFolderPage(folder, offset, SEARCH_PAGE_SIZE + 1, keys);
             }
 
             @Override
             protected void done() {
                 try {
-                    List<Luhx.SearchResult> page = get();
+                    List<Lucs.SearchResult> page = get();
                     int pageSize = Math.min(page.size(), SEARCH_PAGE_SIZE);
                     for (int i = 0; i < pageSize; i++) {
                         addResult(page.get(i), folder, loaded, model);
@@ -322,7 +322,7 @@ public class LuhxGUI extends JFrame {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                     loadMore.setText("Load more");
                     loadMore.setEnabled(true);
-                    JOptionPane.showMessageDialog(LuhxGUI.this, "Could not load more results: "
+                    JOptionPane.showMessageDialog(LucsGUI.this, "Could not load more results: "
                             + cause.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
@@ -351,7 +351,7 @@ public class LuhxGUI extends JFrame {
      */
     public static void launch() {
         FlatLightLaf.setup();
-        SwingUtilities.invokeLater(() -> new LuhxGUI().setVisible(true));
+        SwingUtilities.invokeLater(() -> new LucsGUI().setVisible(true));
     }
 
     /**

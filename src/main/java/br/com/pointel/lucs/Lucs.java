@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 import java.io.File;
 import java.io.IOException;
@@ -39,10 +39,10 @@ import java.util.concurrent.TimeUnit;
  * {@code !} accepted as aliases for {@code AND}, {@code OR}, and {@code NOT}
  * outside quoted phrases.
  */
-public class Luhx {
+public class Lucs {
 
     /** Name of the subdirectory, relative to the source folder, that stores the index. */
-    public static final String INDEX_DIR_NAME = ".luhx";
+    public static final String INDEX_DIR_NAME = ".lucs";
 
     /** Base name of the H2 database file inside {@link #INDEX_DIR_NAME}. */
     public static final String DB_NAME = "index";
@@ -151,10 +151,10 @@ public class Luhx {
     /**
      * Launches the command-line application (or the GUI when no arguments are supplied).
      *
-     * @param args command-line arguments; see {@link LuhxCMD}
+     * @param args command-line arguments; see {@link LucsCMD}
      */
     public static void main(String[] args) {
-        LuhxCMD.main(args);
+        LucsCMD.main(args);
     }
 
     static String getJdbcUrl(Path folderPath) {

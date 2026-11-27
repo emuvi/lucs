@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -22,7 +22,7 @@ import javax.swing.SwingUtilities;
  * <p>Observer callbacks update this window on the Swing event-dispatch thread.
  * Use the Stop button to request cancellation; completed changes are retained.
  */
-public class IndexMonitor extends JFrame implements Luhx.IndexObserver {
+public class IndexMonitor extends JFrame implements Lucs.IndexObserver {
 
     private final DefaultListModel<String> log = new DefaultListModel<>();
     private final JList<String> logList = new JList<>(log);
@@ -36,7 +36,7 @@ public class IndexMonitor extends JFrame implements Luhx.IndexObserver {
     /**
      * Creates a monitor for an indexing run. The caller should show the window
      * on the Swing event-dispatch thread and pass this instance as the
-     * {@link Luhx.IndexObserver}.
+     * {@link Lucs.IndexObserver}.
      *
      * @param owner  parent window
      * @param folder folder being indexed
@@ -99,7 +99,7 @@ public class IndexMonitor extends JFrame implements Luhx.IndexObserver {
 
     /** {@inheritDoc} */
     @Override
-    public void onCancel(Luhx.IndexStats stats) {
+    public void onCancel(Lucs.IndexStats stats) {
         SwingUtilities.invokeLater(() -> finished("Stopped by user. Files processed so far were kept in the index."));
     }
 
@@ -111,7 +111,7 @@ public class IndexMonitor extends JFrame implements Luhx.IndexObserver {
 
     /** {@inheritDoc} */
     @Override
-    public void onFile(String relativePath, Luhx.IndexAction action) {
+    public void onFile(String relativePath, Lucs.IndexAction action) {
         SwingUtilities.invokeLater(() -> {
             switch (action) {
                 case CREATED -> created++;
@@ -121,7 +121,7 @@ public class IndexMonitor extends JFrame implements Luhx.IndexObserver {
                 case FAILED -> failed++;
             }
             updateCounters();
-            if (action != Luhx.IndexAction.UNCHANGED) {
+            if (action != Lucs.IndexAction.UNCHANGED) {
                 append(action + "  " + relativePath);
             }
         });
@@ -138,7 +138,7 @@ public class IndexMonitor extends JFrame implements Luhx.IndexObserver {
 
     /** {@inheritDoc} */
     @Override
-    public void onFinish(Luhx.IndexStats stats) {
+    public void onFinish(Lucs.IndexStats stats) {
         SwingUtilities.invokeLater(() -> finished("Finished."));
     }
 

@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 import java.awt.image.BufferedImage;
 import java.io.File;

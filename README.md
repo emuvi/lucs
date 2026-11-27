@@ -1,6 +1,6 @@
-# Luhx
+# Lucs
 
-Luhx is a Java library and command-line application for indexing and searching documents with Apache Lucene and H2. It extracts text from supported text and code files, PDFs, and Microsoft Office documents.
+Lucs is a Java library and command-line application for indexing and searching documents with Apache Lucene and H2. It extracts text from supported text and code files, PDFs, and Microsoft Office documents.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ Luhx is a Java library and command-line application for indexing and searching d
 mvn clean package
 ```
 
-The executable JAR is created at `dist/luhx.jar`; its runtime dependencies are copied to `dist/lib/`.
+The executable JAR is created at `dist/lucs.jar`; its runtime dependencies are copied to `dist/lib/`.
 
 ## Windows distributions
 
@@ -25,8 +25,8 @@ and its dependencies and includes only the Java runtime modules they require.
 
 The outputs are kept separate:
 
-- `dist/cmd/luhx-cmd-win.zip` and `dist/cmd/luhx-cmd-1.0.msi`
-- `dist/gui/luhx-gui-win.zip` and `dist/gui/luhx-gui-1.0.msi`
+- `dist/cmd/lucs-cmd-win.zip` and `dist/cmd/lucs-cmd-1.0.msi`
+- `dist/gui/lucs-gui-win.zip` and `dist/gui/lucs-gui-1.0.msi`
 
 The graphical interface saves and restores the positions and sizes of its windows,
 including dialogs and the folder chooser, in `config.ini` in the application's
@@ -47,21 +47,21 @@ a Javadoc JAR when building with `mvn package`.
 
 ## Command-line usage
 
-Both commands take the folder to index or search. The index is stored in a `.luhx` subfolder inside it.
+Both commands take the folder to index or search. The index is stored in a `.lucs` subfolder inside it.
 
 ### Print the version
 
 ```shell
-java -jar dist/luhx.jar --version
+java -jar dist/lucs.jar --version
 ```
 
 ### Create or update an index
 
 ```shell
-java -jar dist/luhx.jar --index <folder>
+java -jar dist/lucs.jar --index <folder>
 ```
 
-Indexing scans the folder recursively. On subsequent runs, Luhx adds new files,
+Indexing scans the folder recursively. On subsequent runs, Lucs adds new files,
 reindexes files whose size or modification time changed, removes entries for
 deleted files, and leaves unchanged files alone. If an individual file cannot
 be indexed, its error is printed and indexing continues with the remaining files.
@@ -70,7 +70,7 @@ The command reports counts for each successfully processed category.
 ### Search an index
 
 ```shell
-java -jar dist/luhx.jar --search <folder> <term> [<term>...]
+java -jar dist/lucs.jar --search <folder> <term> [<term>...]
 ```
 
 Run `--index` before searching. Results are ordered by Lucene's BM25 relevance score. When multiple terms are supplied without Boolean operators, they are combined with `AND`.
@@ -78,10 +78,10 @@ Run `--index` before searching. Results are ordered by Lucene's BM25 relevance s
 Examples:
 
 ```shell
-java -jar dist/luhx.jar --index ./documents
-java -jar dist/luhx.jar --search ./documents lucene
-java -jar dist/luhx.jar --search ./documents lucene AND indexing
-java -jar dist/luhx.jar --search ./documents "lucene & indexing"
+java -jar dist/lucs.jar --index ./documents
+java -jar dist/lucs.jar --search ./documents lucene
+java -jar dist/lucs.jar --search ./documents lucene AND indexing
+java -jar dist/lucs.jar --search ./documents "lucene & indexing"
 ```
 
 ### Boolean operators
@@ -98,14 +98,14 @@ Text inside double quotes is left untouched, so `"rock & roll"` searches for tha
 
 ## Use as a library
 
-The public API is `br.com.pointel.luhx.Luhx`. `indexFolder(Path)` indexes or updates a folder and returns `IndexStats`; `indexFolder(Path, IndexObserver)` does the same while reporting progress (`onStart`, `onFile` with an `IndexAction`, `onError`, `onFinish`) to an optional observer; `searchFolder(Path, String...)` returns matching files as `SearchResult` values without printing to the console, and `searchFolderPage(Path, offset, limit, String...)` returns one ranked page of matches.
+The public API is `br.com.pointel.lucs.Lucs`. `indexFolder(Path)` indexes or updates a folder and returns `IndexStats`; `indexFolder(Path, IndexObserver)` does the same while reporting progress (`onStart`, `onFile` with an `IndexAction`, `onError`, `onFinish`) to an optional observer; `searchFolder(Path, String...)` returns matching files as `SearchResult` values without printing to the console, and `searchFolderPage(Path, offset, limit, String...)` returns one ranked page of matches.
 
 ```java
-import br.com.pointel.luhx.Luhx;
+import br.com.pointel.lucs.Lucs;
 import java.nio.file.Path;
 import java.util.List;
 
-Luhx.IndexStats stats = Luhx.indexFolder(Path.of("documents"));
-List<Luhx.SearchResult> results =
-        Luhx.searchFolder(Path.of("documents"), "lucene", "h2");
+Lucs.IndexStats stats = Lucs.indexFolder(Path.of("documents"));
+List<Lucs.SearchResult> results =
+        Lucs.searchFolder(Path.of("documents"), "lucene", "h2");
 ```

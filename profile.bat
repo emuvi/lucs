@@ -1,14 +1,14 @@
 @echo off
 setlocal enabledelayedexpansion
-rem Profiles Luhx with JDK tools: JFR (CPU/alloc/locks/IO), GC log and heap dump on OOM.
-rem Usage: profile.bat <heap> <luhx args...>
+rem Profiles Lucs with JDK tools: JFR (CPU/alloc/locks/IO), GC log and heap dump on OOM.
+rem Usage: profile.bat <heap> <lucs args...>
 rem Example: profile.bat 512m --index C:\Docs
 
 cd /d "%~dp0"
 rem Needs JDK 11+ (JFR); prefer JAVA_HOME over an older java on PATH.
 if defined JAVA_HOME set "PATH=%JAVA_HOME%\bin;%PATH%"
 if "%~2"=="" (
-    echo Usage: profile.bat ^<heap, e.g. 512m^> ^<luhx args, e.g. --index C:\Docs^>
+    echo Usage: profile.bat ^<heap, e.g. 512m^> ^<lucs args, e.g. --index C:\Docs^>
     exit /b 1
 )
 set "HEAP=%~1"
@@ -28,7 +28,7 @@ java -Xmx%HEAP% ^
   -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath="%OUT%\oom.hprof" ^
   "-Xlog:gc*:file=profile\gc.log:time,uptime" ^
   "-XX:StartFlightRecording=filename=%OUT%\run.jfr,settings=profile,dumponexit=true" ^
-  -cp "target\classes;%CP%" br.com.pointel.luhx.Luhx %1 %2 %3 %4 %5 %6 %7 %8 %9 > "%OUT%\run.log" 2>&1
+  -cp "target\classes;%CP%" br.com.pointel.lucs.Lucs %1 %2 %3 %4 %5 %6 %7 %8 %9 > "%OUT%\run.log" 2>&1
 set "RC=%ERRORLEVEL%"
 
 if not exist "%OUT%\run.jfr" (

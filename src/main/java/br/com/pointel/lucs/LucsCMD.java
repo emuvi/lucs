@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,13 +11,13 @@ import java.util.logging.Logger;
 /**
  * Command-line entry point for indexing and searching documents.
  *
- * <p>With no arguments, this class starts {@link LuhxGUI}. Supported commands
+ * <p>With no arguments, this class starts {@link LucsGUI}. Supported commands
  * are {@code --version}, {@code --index <path>}, and
  * {@code --search <path> <term>...}.
  */
-public final class LuhxCMD {
+public final class LucsCMD {
 
-    private LuhxCMD() {}
+    private LucsCMD() {}
 
     /**
      * Runs the command-line interface, or launches the graphical interface
@@ -29,7 +29,7 @@ public final class LuhxCMD {
     public static void main(String[] args) {
         configureLogging();
         if (args == null || args.length == 0) {
-            LuhxGUI.launch();
+            LucsGUI.launch();
             return;
         }
         try {
@@ -63,10 +63,10 @@ public final class LuhxCMD {
                     printUsage();
                     return;
                 }
-                Luhx.IndexStats stats = Luhx.indexFolder(folder);
+                Lucs.IndexStats stats = Lucs.indexFolder(folder);
                 System.out.printf(
                         "Index updated at %s (Created: %d, Modified: %d, Deleted: %d, Unchanged: %d)%n",
-                        folder.resolve(Luhx.INDEX_DIR_NAME),
+                        folder.resolve(Lucs.INDEX_DIR_NAME),
                         stats.created(), stats.modified(), stats.deleted(), stats.unchanged());
             }
             case "--search" -> {
@@ -85,7 +85,7 @@ public final class LuhxCMD {
     }
 
     private static void search(Path folder, String[] keys) throws Exception {
-        Path indexFile = folder.resolve(Luhx.INDEX_DIR_NAME).resolve(Luhx.DB_FILE_NAME);
+        Path indexFile = folder.resolve(Lucs.INDEX_DIR_NAME).resolve(Lucs.DB_FILE_NAME);
         if (!Files.exists(indexFile)) {
             System.err.println("Index not found in folder: " + folder);
             System.err.println("Run this first: --index " + folder);
@@ -96,14 +96,14 @@ public final class LuhxCMD {
             return;
         }
 
-        List<Luhx.SearchResult> results = Luhx.searchFolder(folder, keys);
+        List<Lucs.SearchResult> results = Lucs.searchFolder(folder, keys);
         if (results.isEmpty()) {
             System.out.println("No files found for: " + String.join(" ", keys));
             return;
         }
 
         System.out.println("Files found (" + results.size() + "):");
-        for (Luhx.SearchResult result : results) {
+        for (Lucs.SearchResult result : results) {
             System.out.printf("[Score: %.4f] %s%n", result.score(), result.file());
         }
     }
@@ -116,8 +116,8 @@ public final class LuhxCMD {
     }
 
     private static void printVersion() {
-        String version = LuhxCMD.class.getPackage().getImplementationVersion();
-        System.out.println("Luhx " + (version == null ? "development" : version));
+        String version = LucsCMD.class.getPackage().getImplementationVersion();
+        System.out.println("Lucs " + (version == null ? "development" : version));
     }
 
     private static void printUsage() {

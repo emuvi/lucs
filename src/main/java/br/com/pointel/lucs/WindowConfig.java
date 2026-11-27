@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 import java.awt.AWTEvent;
 import java.awt.Dialog;
@@ -74,7 +74,7 @@ final class WindowConfig {
     }
 
     private static void applyIcon(Window window) {
-        java.net.URL url = WindowConfig.class.getResource("/luhx.png");
+        java.net.URL url = WindowConfig.class.getResource("/lucs.png");
         if (url != null) {
             window.setIconImage(Toolkit.getDefaultToolkit().getImage(url));
         }
@@ -237,7 +237,7 @@ final class WindowConfig {
             Path temporaryFile = Files.createTempFile(parent, absoluteFile.getFileName().toString(), ".tmp");
             try {
                 try (Writer writer = Files.newBufferedWriter(temporaryFile, StandardCharsets.UTF_8)) {
-                    properties.store(writer, "Luhx window geometry");
+                    properties.store(writer, "Lucs window geometry");
                 }
                 try {
                     Files.move(temporaryFile, absoluteFile, StandardCopyOption.ATOMIC_MOVE,

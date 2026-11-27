@@ -8,8 +8,8 @@
             "type": "java",
             "name": "debug",
             "request": "launch",
-            "mainClass": "br.com.pointel.luhx.Luhx",
-            "projectName": "luhx"
+            "mainClass": "br.com.pointel.lucs.Lucs",
+            "projectName": "lucs"
         }
     ]
 }

@@ -1,4 +1,4 @@
-package br.com.pointel.luhx;
+package br.com.pointel.lucs;
 
 /**
  * Small, null-tolerant utility operations for arrays.
