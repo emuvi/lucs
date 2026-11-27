@@ -2,12 +2,16 @@ package br.com.pointel.lucs;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributeView;
+import java.nio.file.attribute.FileTime;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -16,11 +20,11 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,8 +40,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>Each index is stored in a {@value #INDEX_DIR_NAME} subdirectory of its
  * source folder and is hidden when created or updated. Documents are selected by extension and read by
- * {@link DocReader}. An indexed file is re-read when its size or last-modified
- * time changes; changes that preserve both values are not detected.
+ * {@link DocReader}. Already-indexed files whose size and modification timestamp
+ * have not changed are skipped without reading their contents (after a short
+ * post-indexing window to catch same-tick edits); if only the modification
+ * timestamp changes while the file size stays the same, a SHA-256 content hash
+ * is verified so unchanged files are not re-extracted or reindexed.
  *
  * <p>Search results use Lucene query syntax, with {@code &}, {@code |}, and
  * {@code !} accepted as aliases for {@code AND}, {@code OR}, and {@code NOT}
@@ -82,11 +89,11 @@ public class Lucs {
     public enum IndexAction {
         /** A new supported file was added to the index. */
         CREATED,
-        /** A supported file whose size or modification time changed was reindexed. */
+        /** A supported file whose contents changed was reindexed. */
         MODIFIED,
         /** An index entry was removed because the file was no longer present. */
         DELETED,
-        /** The file matched its indexed size and modification time and was not re-read. */
+        /** The file was already indexed with unchanged contents and was not reindexed. */
         UNCHANGED,
         /** The file could not be indexed; processing continues with other files. */
         FAILED
@@ -150,9 +157,31 @@ public class Lucs {
         default void onCancel(IndexStats stats) {}
     }
 
+    private static final long RACY_WINDOW_MILLIS = 2_000L;
+
     private record PendingFile(String relPath, Future<?> future) {}
 
-    private record DocMeta(long id, String filePath, long lastModified, long fileSize) {}
+    private record DocMeta(
+            long id,
+            String filePath,
+            long lastModifiedMillis,
+            Integer lastModifiedNanos,
+            long fileSize,
+            String contentHash,
+            Long indexedAtMillis) {
+
+        boolean matchesMetadata(long modifiedMillis, int modifiedNanos, long size) {
+            if (fileSize != size || lastModifiedMillis != modifiedMillis) {
+                return false;
+            }
+            return lastModifiedNanos == null || lastModifiedNanos.intValue() == modifiedNanos;
+        }
+
+        boolean isRacy() {
+            return indexedAtMillis != null
+                    && Math.abs(indexedAtMillis - lastModifiedMillis) <= RACY_WINDOW_MILLIS;
+        }
+    }
 
     @FunctionalInterface
     interface TextExtractor {
@@ -189,6 +218,18 @@ public class Lucs {
                 )
                 """);
 
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS DOCUMENT_STATE (
+                    DOCUMENT_ID BIGINT PRIMARY KEY,
+                    LAST_MODIFIED_MILLIS BIGINT NOT NULL,
+                    LAST_MODIFIED_NANOS INT NOT NULL,
+                    FILE_SIZE BIGINT NOT NULL,
+                    CONTENT_HASH VARCHAR(64) NOT NULL,
+                    INDEXED_AT_MILLIS BIGINT NOT NULL,
+                    FOREIGN KEY (DOCUMENT_ID) REFERENCES DOCUMENTS(ID) ON DELETE CASCADE
+                )
+                """);
+
             try (ResultSet rs = stmt.executeQuery(
                     "SELECT COUNT(*) FROM FTL.INDEXES WHERE SCHEMA = 'PUBLIC' AND \"TABLE\" = 'DOCUMENTS'")) {
                 if (rs.next() && rs.getInt(1) == 0) {
@@ -202,8 +243,9 @@ public class Lucs {
      * Creates or updates the index for a folder.
      *
      * <p>Supported files are scanned recursively, excluding index directories.
-     * New files are indexed, files whose size or modification time changed are
-     * reindexed, and entries for files that are no longer present are removed.
+     * Only files that have not yet been indexed or whose contents have been
+     * modified are extracted and indexed; unchanged files are skipped and entries
+     * for files that are no longer present are removed.
      * If a file fails, the error is reported to standard error and processing
      * continues; failures are not represented in the returned statistics.
      *
@@ -264,15 +306,23 @@ public class Lucs {
             Set<String> seenPaths = new HashSet<>();
 
             int[] counts = new int[4]; // [0]=created, [1]=modified, [2]=deleted, [3]=unchanged
+            int[] uncommittedWrites = new int[1];
             AtomicBoolean cancelled = new AtomicBoolean();
 
             String insertSql = "INSERT INTO DOCUMENTS (FILE_PATH, FILE_NAME, LAST_MODIFIED, FILE_SIZE, CONTENT) VALUES (?, ?, ?, ?, ?)";
             String updateSql = "UPDATE DOCUMENTS SET FILE_NAME = ?, LAST_MODIFIED = ?, FILE_SIZE = ?, CONTENT = ? WHERE ID = ?";
             String deleteSql = "DELETE FROM DOCUMENTS WHERE ID = ?";
+            String upsertStateSql = """
+                MERGE INTO DOCUMENT_STATE
+                    (DOCUMENT_ID, LAST_MODIFIED_MILLIS, LAST_MODIFIED_NANOS, FILE_SIZE, CONTENT_HASH, INDEXED_AT_MILLIS)
+                KEY (DOCUMENT_ID)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """;
 
-            try (PreparedStatement insertStmt = conn.prepareStatement(insertSql);
+            try (PreparedStatement insertStmt = conn.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS);
                  PreparedStatement updateStmt = conn.prepareStatement(updateSql);
-                 PreparedStatement deleteStmt = conn.prepareStatement(deleteSql)) {
+                 PreparedStatement deleteStmt = conn.prepareStatement(deleteSql);
+                 PreparedStatement upsertStateStmt = conn.prepareStatement(upsertStateSql)) {
 
                 int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
                 ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -300,7 +350,38 @@ public class Lucs {
                             }
 
                             String relPath = normalizedFolder.relativize(filePath).toString().replace('\\', '/');
+                            BasicFileAttributes fileAttrs = attrs;
+                            if (attrs.isSymbolicLink()) {
+                                try {
+                                    fileAttrs = Files.readAttributes(filePath, BasicFileAttributes.class);
+                                } catch (IOException e) {
+                                    seenPaths.add(relPath);
+                                    synchronized (lock) {
+                                        reportIndexFailure(relPath, e, obs);
+                                    }
+                                    return FileVisitResult.CONTINUE;
+                                }
+                            }
+                            if (!fileAttrs.isRegularFile()) {
+                                return FileVisitResult.CONTINUE;
+                            }
                             seenPaths.add(relPath);
+
+                            FileTime modifiedTime = fileAttrs.lastModifiedTime();
+                            long lastModifiedMillis = modifiedTime.toMillis();
+                            int lastModifiedNanos = modifiedTime.toInstant().getNano();
+                            long fileSize = fileAttrs.size();
+                            DocMeta existing = existingDocs.get(relPath);
+
+                            if (existing != null
+                                    && existing.matchesMetadata(lastModifiedMillis, lastModifiedNanos, fileSize)
+                                    && !existing.isRacy()) {
+                                synchronized (lock) {
+                                    counts[3]++;
+                                    obs.onFile(relPath, IndexAction.UNCHANGED);
+                                }
+                                return FileVisitResult.CONTINUE;
+                            }
 
                             if (pending.size() >= (long) threads * 2) {
                                 try {
@@ -317,42 +398,63 @@ public class Lucs {
                                         return;
                                     }
                                 }
-                                long lastModified = file.lastModified();
-                                long fileSize = file.length();
-                                DocMeta existing = existingDocs.get(relPath);
                                 long weight = 0;
                                 try {
-                                    boolean changed = existing != null
-                                            && (existing.lastModified() != lastModified || existing.fileSize() != fileSize);
-                                    String content = null;
-                                    if (existing == null || changed) {
-                                        weight = MEMORY_GATE.acquire(estimateHeapCost(file, fileSize));
-                                        content = extractor.extract(file);
+                                    long verifiedAtMillis = System.currentTimeMillis();
+                                    String contentHash = sha256Hex(filePath);
+                                    boolean unchangedContent = existing != null
+                                            && existing.fileSize() == fileSize
+                                            && contentHash.equals(existing.contentHash());
+                                    if (unchangedContent) {
+                                        boolean metadataChanged = !existing.matchesMetadata(
+                                                lastModifiedMillis, lastModifiedNanos, fileSize);
+                                        boolean settledRacy = existing.isRacy()
+                                                && Math.abs(verifiedAtMillis - lastModifiedMillis) > RACY_WINDOW_MILLIS;
+                                        synchronized (lock) {
+                                            if (metadataChanged || settledRacy) {
+                                                upsertDocumentState(upsertStateStmt, existing.id(),
+                                                        lastModifiedMillis, lastModifiedNanos, fileSize,
+                                                        contentHash, verifiedAtMillis);
+                                                uncommittedWrites[0]++;
+                                                flushIfNeeded(conn, uncommittedWrites);
+                                            }
+                                            counts[3]++;
+                                            obs.onFile(relPath, IndexAction.UNCHANGED);
+                                        }
+                                        return;
                                     }
+                                    weight = MEMORY_GATE.acquire(estimateHeapCost(file, fileSize));
+                                    String content = extractor.extract(file);
                                     synchronized (lock) {
                                         if (existing == null) {
                                             insertStmt.setString(1, relPath);
                                             insertStmt.setString(2, file.getName());
-                                            insertStmt.setLong(3, lastModified);
+                                            insertStmt.setLong(3, lastModifiedMillis);
                                             insertStmt.setLong(4, fileSize);
                                             insertStmt.setString(5, content);
                                             insertStmt.executeUpdate();
+                                            long id = readGeneratedId(insertStmt, relPath);
+                                            upsertDocumentState(upsertStateStmt, id,
+                                                    lastModifiedMillis, lastModifiedNanos, fileSize,
+                                                    contentHash, verifiedAtMillis);
                                             counts[0]++;
-                                            flushIfNeeded(conn, counts);
+                                            uncommittedWrites[0]++;
+                                            flushIfNeeded(conn, uncommittedWrites);
                                             obs.onFile(relPath, IndexAction.CREATED);
-                                        } else if (changed) {
+                                        } else {
                                             updateStmt.setString(1, file.getName());
-                                            updateStmt.setLong(2, lastModified);
+                                            updateStmt.setLong(2, lastModifiedMillis);
                                             updateStmt.setLong(3, fileSize);
                                             updateStmt.setString(4, content);
                                             updateStmt.setLong(5, existing.id());
                                             updateStmt.executeUpdate();
+                                            upsertDocumentState(upsertStateStmt, existing.id(),
+                                                    lastModifiedMillis, lastModifiedNanos, fileSize,
+                                                    contentHash, verifiedAtMillis);
                                             counts[1]++;
-                                            flushIfNeeded(conn, counts);
+                                            uncommittedWrites[0]++;
+                                            flushIfNeeded(conn, uncommittedWrites);
                                             obs.onFile(relPath, IndexAction.MODIFIED);
-                                        } else {
-                                            counts[3]++;
-                                            obs.onFile(relPath, IndexAction.UNCHANGED);
                                         }
                                     }
                                 } catch (Exception e) {
@@ -381,15 +483,25 @@ public class Lucs {
                             deleteStmt.setLong(1, doc.id());
                             deleteStmt.executeUpdate();
                             counts[2]++;
+                            uncommittedWrites[0]++;
+                            flushIfNeeded(conn, uncommittedWrites);
                             obs.onFile(doc.filePath(), IndexAction.DELETED);
                         }
                     }
                 }
+            } catch (Throwable t) {
+                if (uncommittedWrites[0] > 0) {
+                    try {
+                        commitAndCheckpoint(conn, uncommittedWrites);
+                    } catch (SQLException commitEx) {
+                        t.addSuppressed(commitEx);
+                    }
+                }
+                throw t;
             }
 
-            conn.commit();
-            try (Statement stmt = conn.createStatement()) {
-                stmt.execute("CHECKPOINT SYNC");
+            if (uncommittedWrites[0] > 0) {
+                commitAndCheckpoint(conn, uncommittedWrites);
             }
             IndexStats stats = new IndexStats(counts[0], counts[1], counts[2], counts[3]);
             if (cancelled.get()) {
@@ -456,13 +568,61 @@ public class Lucs {
 
     // Commits and checkpoints periodically so pending changes and the full-text index reach disk
     // instead of accumulating in memory. Callers must hold the index lock.
-    private static void flushIfNeeded(Connection conn, int[] counts) throws SQLException {
-        if ((counts[0] + counts[1]) % FLUSH_EVERY == 0) {
-            conn.commit();
-            try (Statement stmt = conn.createStatement()) {
-                stmt.execute("CHECKPOINT SYNC");
+    private static void flushIfNeeded(Connection conn, int[] uncommittedWrites) throws SQLException {
+        if (uncommittedWrites[0] >= FLUSH_EVERY) {
+            commitAndCheckpoint(conn, uncommittedWrites);
+        }
+    }
+
+    private static void commitAndCheckpoint(Connection conn, int[] uncommittedWrites) throws SQLException {
+        conn.commit();
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute("CHECKPOINT SYNC");
+        }
+        uncommittedWrites[0] = 0;
+    }
+
+    private static long readGeneratedId(PreparedStatement insertStmt, String relPath) throws SQLException {
+        try (ResultSet keys = insertStmt.getGeneratedKeys()) {
+            if (!keys.next()) {
+                throw new SQLException("No generated key returned for " + relPath);
+            }
+            return keys.getLong(1);
+        }
+    }
+
+    private static void upsertDocumentState(
+            PreparedStatement upsertStateStmt,
+            long documentId,
+            long lastModifiedMillis,
+            int lastModifiedNanos,
+            long fileSize,
+            String contentHash,
+            long indexedAtMillis) throws SQLException {
+        upsertStateStmt.setLong(1, documentId);
+        upsertStateStmt.setLong(2, lastModifiedMillis);
+        upsertStateStmt.setInt(3, lastModifiedNanos);
+        upsertStateStmt.setLong(4, fileSize);
+        upsertStateStmt.setString(5, contentHash);
+        upsertStateStmt.setLong(6, indexedAtMillis);
+        upsertStateStmt.executeUpdate();
+    }
+
+    private static String sha256Hex(Path filePath) throws IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+        byte[] buffer = new byte[8192];
+        try (InputStream in = Files.newInputStream(filePath)) {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
             }
         }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private static void shutdownAndAwait(ExecutorService pool) {
@@ -494,15 +654,32 @@ public class Lucs {
 
     private static Map<String, DocMeta> loadExistingDocs(Connection conn) throws SQLException {
         Map<String, DocMeta> map = new HashMap<>();
-        String sql = "SELECT ID, FILE_PATH, LAST_MODIFIED, FILE_SIZE FROM DOCUMENTS";
+        String sql = """
+            SELECT D.ID,
+                   D.FILE_PATH,
+                   COALESCE(S.LAST_MODIFIED_MILLIS, D.LAST_MODIFIED) AS LAST_MODIFIED_MILLIS,
+                   S.LAST_MODIFIED_NANOS,
+                   COALESCE(S.FILE_SIZE, D.FILE_SIZE) AS FILE_SIZE,
+                   S.CONTENT_HASH,
+                   S.INDEXED_AT_MILLIS
+            FROM DOCUMENTS D
+            LEFT JOIN DOCUMENT_STATE S ON S.DOCUMENT_ID = D.ID
+            """;
         try (Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
+                int nanosValue = rs.getInt("LAST_MODIFIED_NANOS");
+                Integer lastModifiedNanos = rs.wasNull() ? null : nanosValue;
+                long indexedAtValue = rs.getLong("INDEXED_AT_MILLIS");
+                Long indexedAtMillis = rs.wasNull() ? null : indexedAtValue;
                 DocMeta meta = new DocMeta(
                         rs.getLong("ID"),
                         rs.getString("FILE_PATH"),
-                        rs.getLong("LAST_MODIFIED"),
-                        rs.getLong("FILE_SIZE")
+                        rs.getLong("LAST_MODIFIED_MILLIS"),
+                        lastModifiedNanos,
+                        rs.getLong("FILE_SIZE"),
+                        rs.getString("CONTENT_HASH"),
+                        indexedAtMillis
                 );
                 map.put(meta.filePath(), meta);
             }

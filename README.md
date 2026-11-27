@@ -88,16 +88,18 @@ java -jar dist/lucs.jar --index <folder>
 
 Indexing scans the folder recursively while extracting document text in parallel.
 Pending work and estimated parsing memory are bounded; index updates are serialized.
-On subsequent runs, Lucs adds new files, reindexes files whose size or modification
-time changed, removes entries for
-deleted files, and leaves unchanged files alone. If an individual file cannot
+On subsequent runs, Lucs indexes only new files and files whose contents have
+changed, removes entries for deleted files, and skips unchanged files without
+re-extracting or reindexing them. If only a file's modification time changes
+while its size stays the same, a SHA-256 hash is verified so files with identical
+bytes are not reindexed. If an individual file cannot
 be indexed, its error is printed and indexing continues with the remaining files.
 The command reports counts for each successfully processed category.
 
 HTML (`.htm` and `.html`) is indexed as text, without markup, scripts, or styles;
 character references are decoded. For every format, sequences matching Java's
 `\s+` are replaced by one space in extracted text, including line breaks.
-Existing entries are refreshed when their file size or modification time changes.
+Existing entries are refreshed only when their file contents change.
 
 OpenDocument support includes text, spreadsheet, presentation, drawing, chart,
 image and formula documents and templates (`.odt`, `.ods`, `.odp`, `.odg`,

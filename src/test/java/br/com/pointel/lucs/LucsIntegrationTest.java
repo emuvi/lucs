@@ -16,7 +16,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -473,6 +475,251 @@ class LucsIntegrationTest {
         // Verify that the deleted file no longer appears in search results
         assertTrue(Lucs.searchFolder(tempDir, "ephemeral").isEmpty(),
                 "The deleted file should no longer appear in search results");
+    }
+
+    @Test
+    void shouldExtractOnlyNewAndModifiedFilesOnSubsequentRuns() throws Exception {
+        Path docA = tempDir.resolve("a.txt");
+        Path docB = tempDir.resolve("b.txt");
+        Files.writeString(docA, "initial alpha content");
+        Files.writeString(docB, "stable beta content");
+        FileTime pastTime = FileTime.fromMillis(System.currentTimeMillis() - 60_000);
+        Files.setLastModifiedTime(docA, pastTime);
+        Files.setLastModifiedTime(docB, pastTime);
+
+        List<String> extracted = new CopyOnWriteArrayList<>();
+        Lucs.TextExtractor trackingExtractor = file -> {
+            extracted.add(file.getName());
+            return new DocReader(file).read();
+        };
+
+        assertEquals(new Lucs.IndexStats(2, 0, 0, 0), Lucs.indexFolder(tempDir, null, trackingExtractor));
+        assertEquals(Set.of("a.txt", "b.txt"), Set.copyOf(extracted));
+
+        extracted.clear();
+        assertEquals(new Lucs.IndexStats(0, 0, 0, 2), Lucs.indexFolder(tempDir, null, trackingExtractor));
+        assertTrue(extracted.isEmpty(), "Unchanged files must not be re-extracted");
+
+        Files.writeString(docA, "updated gamma content");
+        Files.setLastModifiedTime(docA, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
+        Path docC = tempDir.resolve("c.txt");
+        Files.writeString(docC, "brand new delta content");
+        Files.setLastModifiedTime(docC, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
+
+        assertEquals(new Lucs.IndexStats(1, 1, 0, 1), Lucs.indexFolder(tempDir, null, trackingExtractor));
+        assertEquals(Set.of("a.txt", "c.txt"), Set.copyOf(extracted));
+        assertTrue(Lucs.searchFolder(tempDir, "alpha").isEmpty());
+        assertEquals(List.of("a.txt"), Lucs.searchFolder(tempDir, "gamma").stream()
+                .map(Lucs.SearchResult::relativePath).toList());
+        assertEquals(List.of("b.txt"), Lucs.searchFolder(tempDir, "beta").stream()
+                .map(Lucs.SearchResult::relativePath).toList());
+        assertEquals(List.of("c.txt"), Lucs.searchFolder(tempDir, "delta").stream()
+                .map(Lucs.SearchResult::relativePath).toList());
+    }
+
+    @Test
+    void shouldNotReindexFileWhenOnlyTimestampChangesWithoutContentModification() throws Exception {
+        Path doc = tempDir.resolve("touched.txt");
+        Files.writeString(doc, "unchanged unique content");
+        long initialMillis = System.currentTimeMillis() - 60_000;
+        Files.setLastModifiedTime(doc, FileTime.fromMillis(initialMillis));
+        long actualInitialMillis = Files.getLastModifiedTime(doc).toMillis();
+
+        List<String> extracted = new CopyOnWriteArrayList<>();
+        Lucs.TextExtractor trackingExtractor = file -> {
+            extracted.add(file.getName());
+            return new DocReader(file).read();
+        };
+
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), Lucs.indexFolder(tempDir, null, trackingExtractor));
+        assertEquals(List.of("touched.txt"), extracted);
+
+        long touchedMillis = actualInitialMillis + 30_000;
+        Files.setLastModifiedTime(doc, FileTime.fromMillis(touchedMillis));
+        long actualTouchedMillis = Files.getLastModifiedTime(doc).toMillis();
+
+        extracted.clear();
+        assertEquals(new Lucs.IndexStats(0, 0, 0, 1), Lucs.indexFolder(tempDir, null, trackingExtractor));
+        assertTrue(extracted.isEmpty(), "Timestamp-only change with identical bytes must not re-extract");
+        assertEquals(List.of("touched.txt"), Lucs.searchFolder(tempDir, "unique").stream()
+                .map(Lucs.SearchResult::relativePath).toList());
+
+        try (var conn = DriverManager.getConnection(Lucs.getJdbcUrl(tempDir));
+             var stmt = conn.createStatement();
+             var rs = stmt.executeQuery("""
+                     SELECT D.LAST_MODIFIED, S.LAST_MODIFIED_MILLIS
+                     FROM DOCUMENTS D
+                     JOIN DOCUMENT_STATE S ON S.DOCUMENT_ID = D.ID
+                     WHERE D.FILE_PATH = 'touched.txt'
+                     """)) {
+            assertTrue(rs.next());
+            assertEquals(actualInitialMillis, rs.getLong(1), "DOCUMENTS row must not be updated when content is unchanged");
+            assertEquals(actualTouchedMillis, rs.getLong(2), "DOCUMENT_STATE should cache refreshed timestamp");
+        }
+
+        // Subsequent run must now hit the metadata fast-path as unchanged too.
+        assertEquals(new Lucs.IndexStats(0, 0, 0, 1), Lucs.indexFolder(tempDir, null, trackingExtractor));
+        assertTrue(extracted.isEmpty());
+    }
+
+    @Test
+    void shouldReindexModifiedFileEvenWhenSizeAndTimestampMatchRightAfterIndexing() throws Exception {
+        Path doc = tempDir.resolve("racy.txt");
+        Files.writeString(doc, "alpha123");
+        FileTime originalTime = Files.getLastModifiedTime(doc);
+
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), Lucs.indexFolder(tempDir));
+        assertEquals(1, Lucs.searchFolder(tempDir, "alpha123").size());
+
+        Files.writeString(doc, "bravo456");
+        Files.setLastModifiedTime(doc, originalTime);
+
+        assertEquals(new Lucs.IndexStats(0, 1, 0, 0), Lucs.indexFolder(tempDir));
+        assertTrue(Lucs.searchFolder(tempDir, "alpha123").isEmpty());
+        assertEquals(List.of("racy.txt"), Lucs.searchFolder(tempDir, "bravo456").stream()
+                .map(Lucs.SearchResult::relativePath).toList());
+    }
+
+    @Test
+    void shouldDetectSubMillisecondModificationTimeChange() throws Exception {
+        Path doc = tempDir.resolve("subms.txt");
+        Files.writeString(doc, "oldvalue");
+        FileTime firstTime = FileTime.from(Instant.ofEpochSecond(1_700_000_000L, 123_000_000));
+        Files.setLastModifiedTime(doc, firstTime);
+        FileTime recordedFirst = Files.getLastModifiedTime(doc);
+
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), Lucs.indexFolder(tempDir));
+
+        Files.writeString(doc, "newvalue");
+        FileTime secondTime = FileTime.from(Instant.ofEpochSecond(1_700_000_000L, 123_500_000));
+        Files.setLastModifiedTime(doc, secondTime);
+        FileTime recordedSecond = Files.getLastModifiedTime(doc);
+        assumeTrue(recordedFirst.toMillis() == recordedSecond.toMillis()
+                && recordedFirst.toInstant().getNano() != recordedSecond.toInstant().getNano(),
+                "Filesystem does not preserve sub-millisecond timestamps");
+
+        assertEquals(new Lucs.IndexStats(0, 1, 0, 0), Lucs.indexFolder(tempDir));
+        assertTrue(Lucs.searchFolder(tempDir, "oldvalue").isEmpty());
+        assertEquals(List.of("subms.txt"), Lucs.searchFolder(tempDir, "newvalue").stream()
+                .map(Lucs.SearchResult::relativePath).toList());
+    }
+
+    @Test
+    void shouldNotReindexAlreadyIndexedFilesAfterCancellationAndResume() throws Exception {
+        Path first = tempDir.resolve("first.txt");
+        Path second = tempDir.resolve("second.txt");
+        Files.writeString(first, "firstresume");
+        Files.writeString(second, "secondresume");
+        FileTime pastTime = FileTime.fromMillis(System.currentTimeMillis() - 60_000);
+        Files.setLastModifiedTime(first, pastTime);
+        Files.setLastModifiedTime(second, pastTime);
+
+        Thread scanningThread = Thread.currentThread();
+        AtomicInteger visited = new AtomicInteger();
+        CountDownLatch oneIndexed = new CountDownLatch(1);
+        List<String> indexedBeforeCancel = new CopyOnWriteArrayList<>();
+
+        Lucs.IndexStats partialStats = Lucs.indexFolder(tempDir, new Lucs.IndexObserver() {
+            @Override
+            public boolean isCancelled() {
+                if (Thread.currentThread() == scanningThread && visited.incrementAndGet() == 2) {
+                    try {
+                        if (!oneIndexed.await(10, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("First file was not indexed during scanning");
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onFile(String relativePath, Lucs.IndexAction action) {
+                if (action == Lucs.IndexAction.CREATED) {
+                    indexedBeforeCancel.add(relativePath);
+                    oneIndexed.countDown();
+                }
+            }
+        });
+
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), partialStats);
+        assertEquals(1, indexedBeforeCancel.size());
+
+        List<String> extractedOnResume = new CopyOnWriteArrayList<>();
+        Lucs.IndexStats resumeStats = Lucs.indexFolder(tempDir, null, file -> {
+            extractedOnResume.add(file.getName());
+            return new DocReader(file).read();
+        });
+
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 1), resumeStats);
+        assertEquals(1, extractedOnResume.size());
+        assertFalse(extractedOnResume.contains(indexedBeforeCancel.get(0)),
+                "File indexed before cancellation must not be extracted again on resume");
+        assertEquals(1, Lucs.searchFolder(tempDir, "firstresume").size());
+        assertEquals(1, Lucs.searchFolder(tempDir, "secondresume").size());
+    }
+
+    @Test
+    void shouldKeepLegacyIndexedFilesUnchangedWithoutReindexingOnUpgrade() throws Exception {
+        Path legacy = tempDir.resolve("legacy.txt");
+        Path changed = tempDir.resolve("changed.txt");
+        Files.writeString(legacy, "legacyuntouched");
+        Files.writeString(changed, "beforeupgrade");
+        FileTime pastTime = FileTime.fromMillis(System.currentTimeMillis() - 60_000);
+        Files.setLastModifiedTime(legacy, pastTime);
+        Files.setLastModifiedTime(changed, pastTime);
+
+        assertEquals(new Lucs.IndexStats(2, 0, 0, 0), Lucs.indexFolder(tempDir));
+
+        // Simulate an index created before DOCUMENT_STATE existed.
+        try (var conn = DriverManager.getConnection(Lucs.getJdbcUrl(tempDir));
+             var stmt = conn.createStatement()) {
+            stmt.execute("DROP TABLE DOCUMENT_STATE");
+        }
+
+        Files.writeString(changed, "afterupgrade");
+        Files.setLastModifiedTime(changed, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
+        Path added = tempDir.resolve("added.txt");
+        Files.writeString(added, "newlyadded");
+        Files.setLastModifiedTime(added, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
+
+        List<String> extracted = new CopyOnWriteArrayList<>();
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir, null, file -> {
+            extracted.add(file.getName());
+            return new DocReader(file).read();
+        });
+
+        assertEquals(new Lucs.IndexStats(1, 1, 0, 1), stats);
+        assertEquals(Set.of("changed.txt", "added.txt"), Set.copyOf(extracted));
+        assertEquals(1, Lucs.searchFolder(tempDir, "legacyuntouched").size());
+        assertTrue(Lucs.searchFolder(tempDir, "beforeupgrade").isEmpty());
+        assertEquals(1, Lucs.searchFolder(tempDir, "afterupgrade").size());
+        assertEquals(1, Lucs.searchFolder(tempDir, "newlyadded").size());
+    }
+
+    @Test
+    void shouldCleanUpDocumentStateWhenFileIsDeletedAndReindexWhenRecreated() throws Exception {
+        Path doc = tempDir.resolve("ephemeral.txt");
+        Files.writeString(doc, "firstlife");
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), Lucs.indexFolder(tempDir));
+
+        Files.delete(doc);
+        assertEquals(new Lucs.IndexStats(0, 0, 1, 0), Lucs.indexFolder(tempDir));
+
+        try (var conn = DriverManager.getConnection(Lucs.getJdbcUrl(tempDir));
+             var stmt = conn.createStatement();
+             var rs = stmt.executeQuery("SELECT COUNT(*) FROM DOCUMENT_STATE")) {
+            assertTrue(rs.next());
+            assertEquals(0, rs.getInt(1));
+        }
+
+        Files.writeString(doc, "secondlife");
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), Lucs.indexFolder(tempDir));
+        assertTrue(Lucs.searchFolder(tempDir, "firstlife").isEmpty());
+        assertEquals(1, Lucs.searchFolder(tempDir, "secondlife").size());
     }
 
     @Test

@@ -126,7 +126,7 @@ public class LucsGUI extends JFrame {
 
                 HTML markup, scripts and styles are excluded; whitespace sequences in extracted text are replaced by a single space. Unsupported files are skipped. The original files are not changed.
 
-                Indexing reads multiple documents in parallel. On later runs, new files are added, files with a changed size or modification time are reindexed, and entries for deleted files are removed. Files whose size and modification time both stay the same are not re-read. Run indexing again to include changes before searching.
+                Indexing reads multiple documents in parallel. On later runs, only new files and files whose contents changed are extracted and indexed; entries for deleted files are removed. Files whose size and modification time stay the same are skipped without reading their contents (after a short post-indexing verification window). If only the modification time changes while the size stays the same, a SHA-256 content hash is checked so unchanged files are not re-extracted or reindexed. Run indexing again to include changes before searching.
 
                 The progress window shows created, modified, deleted, unchanged and failed counts. If a file cannot be read, its error is shown and indexing continues. Stop requests cancellation: already processed changes are kept, in-progress work may finish, and unseen files are not removed from the index.
 

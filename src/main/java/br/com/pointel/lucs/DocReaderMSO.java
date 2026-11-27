@@ -146,7 +146,7 @@ public class DocReaderMSO {
         if (isXlsxFile()) {
             return extractTextFromExcelXml();
         }
-        try (Workbook workbook = WorkbookFactory.create(path)) {
+        try (Workbook workbook = WorkbookFactory.create(path, null, true)) {
             if (workbook instanceof HSSFWorkbook legacyWorkbook) {
                 try (var extractor = new ExcelExtractor(legacyWorkbook)) {
                     extractor.setFormulasNotResults(false);
@@ -329,7 +329,7 @@ public class DocReaderMSO {
 
     private int countExcelSheets() throws Exception {
         if (!isXlsxFile()) {
-            try (Workbook workbook = WorkbookFactory.create(path)) {
+            try (Workbook workbook = WorkbookFactory.create(path, null, true)) {
                 return workbook.getNumberOfSheets();
             }
         }
@@ -470,7 +470,7 @@ public class DocReaderMSO {
                     if ("creationDate".equals(property)) return properties.getCreatedProperty().orElse(null);
                 }
             }
-            try (Workbook workbook = WorkbookFactory.create(path)) {
+            try (Workbook workbook = WorkbookFactory.create(path, null, true)) {
                 if (workbook instanceof HSSFWorkbook doc) {
                     var info = doc.getSummaryInformation();
                     if (info == null) return null;
