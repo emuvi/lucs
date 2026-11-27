@@ -68,8 +68,10 @@ java -jar dist/lucs.jar --version
 java -jar dist/lucs.jar --index <folder>
 ```
 
-Indexing scans the folder recursively. On subsequent runs, Lucs adds new files,
-reindexes files whose size or modification time changed, removes entries for
+Indexing scans the folder recursively while extracting document text in parallel.
+Pending work and estimated parsing memory are bounded; index updates are serialized.
+On subsequent runs, Lucs adds new files, reindexes files whose size or modification
+time changed, removes entries for
 deleted files, and leaves unchanged files alone. If an individual file cannot
 be indexed, its error is printed and indexing continues with the remaining files.
 The command reports counts for each successfully processed category.

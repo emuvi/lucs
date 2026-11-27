@@ -14,9 +14,11 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -27,6 +29,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Indexes supported documents in a folder and searches their extracted text.
@@ -147,9 +150,14 @@ public class Lucs {
         default void onCancel(IndexStats stats) {}
     }
 
-    private record Found(String relPath, File file) {}
+    private record PendingFile(String relPath, Future<?> future) {}
 
     private record DocMeta(long id, String filePath, long lastModified, long fileSize) {}
+
+    @FunctionalInterface
+    interface TextExtractor {
+        String extract(File file) throws Exception;
+    }
 
     /**
      * Launches the command-line application (or the GUI when no arguments are supplied).
@@ -224,6 +232,10 @@ public class Lucs {
      * @see #indexFolder(Path)
      */
     public static IndexStats indexFolder(Path folderPath, IndexObserver observer) throws Exception {
+        return indexFolder(folderPath, observer, Lucs::extractText);
+    }
+
+    static IndexStats indexFolder(Path folderPath, IndexObserver observer, TextExtractor extractor) throws Exception {
         final IndexObserver obs = observer != null ? observer : new IndexObserver() {};
         if (folderPath == null || !Files.exists(folderPath) || !Files.isDirectory(folderPath)) {
             throw new IllegalArgumentException("The specified path is not a valid folder: " + folderPath);
@@ -252,8 +264,7 @@ public class Lucs {
             Set<String> seenPaths = new HashSet<>();
 
             int[] counts = new int[4]; // [0]=created, [1]=modified, [2]=deleted, [3]=unchanged
-            boolean[] cancelled = new boolean[1];
-            List<Found> found = new ArrayList<>();
+            AtomicBoolean cancelled = new AtomicBoolean();
 
             String insertSql = "INSERT INTO DOCUMENTS (FILE_PATH, FILE_NAME, LAST_MODIFIED, FILE_SIZE, CONTENT) VALUES (?, ?, ?, ?, ?)";
             String updateSql = "UPDATE DOCUMENTS SET FILE_NAME = ?, LAST_MODIFIED = ?, FILE_SIZE = ?, CONTENT = ? WHERE ID = ?";
@@ -263,55 +274,49 @@ public class Lucs {
                  PreparedStatement updateStmt = conn.prepareStatement(updateSql);
                  PreparedStatement deleteStmt = conn.prepareStatement(deleteSql)) {
 
-                Files.walkFileTree(normalizedFolder, new SimpleFileVisitor<>() {
-                    @Override
-                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-                        if (!dir.equals(normalizedFolder) && dir.getFileName().toString().equals(INDEX_DIR_NAME)) {
-                            return FileVisitResult.SKIP_SUBTREE;
-                        }
-                        return FileVisitResult.CONTINUE;
-                    }
-
-                    @Override
-                    public FileVisitResult visitFile(Path filePath, BasicFileAttributes attrs) throws IOException {
-                        if (obs.isCancelled()) {
-                            cancelled[0] = true;
-                            return FileVisitResult.TERMINATE;
-                        }
-                        File file = filePath.toFile();
-                        if (!DocReader.canRead(file)) {
+                int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
+                ExecutorService pool = Executors.newFixedThreadPool(threads);
+                Deque<PendingFile> pending = new ArrayDeque<>();
+                Object lock = new Object();
+                try {
+                    Files.walkFileTree(normalizedFolder, new SimpleFileVisitor<>() {
+                        @Override
+                        public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                            if (!dir.equals(normalizedFolder) && dir.getFileName().toString().equals(INDEX_DIR_NAME)) {
+                                return FileVisitResult.SKIP_SUBTREE;
+                            }
                             return FileVisitResult.CONTINUE;
                         }
 
-                        String relPath = normalizedFolder.relativize(filePath).toString().replace('\\', '/');
-                        seenPaths.add(relPath);
+                        @Override
+                        public FileVisitResult visitFile(Path filePath, BasicFileAttributes attrs) throws IOException {
+                            if (cancelled.get() || obs.isCancelled()) {
+                                cancelled.set(true);
+                                return FileVisitResult.TERMINATE;
+                            }
+                            File file = filePath.toFile();
+                            if (!DocReader.canRead(file)) {
+                                return FileVisitResult.CONTINUE;
+                            }
 
-                        found.add(new Found(relPath, file));
-                        return FileVisitResult.CONTINUE;
-                    }
+                            String relPath = normalizedFolder.relativize(filePath).toString().replace('\\', '/');
+                            seenPaths.add(relPath);
 
-                });
-
-                if (!cancelled[0]) {
-                    // Every processor parses in parallel; the gate admits a file only while the
-                    // estimated heap of the files being parsed fits, so huge files run alone
-                    // instead of exhausting the heap together.
-                    int threads = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(),
-                            Math.max(1, found.size())));
-                    ExecutorService pool = Executors.newFixedThreadPool(threads);
-                    Object lock = new Object();
-                    try {
-                        List<Future<?>> futures = new ArrayList<>();
-                        for (Found item : found) {
-                            futures.add(pool.submit(() -> {
+                            if (pending.size() >= (long) threads * 2) {
+                                try {
+                                    awaitFile(pending.removeFirst(), obs, lock);
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    throw new IOException("Interrupted while indexing " + normalizedFolder, e);
+                                }
+                            }
+                            Future<?> future = pool.submit(() -> {
                                 synchronized (lock) {
-                                    if (cancelled[0] || obs.isCancelled()) {
-                                        cancelled[0] = true;
+                                    if (cancelled.get() || obs.isCancelled()) {
+                                        cancelled.set(true);
                                         return;
                                     }
                                 }
-                                String relPath = item.relPath();
-                                File file = item.file();
                                 long lastModified = file.lastModified();
                                 long fileSize = file.length();
                                 DocMeta existing = existingDocs.get(relPath);
@@ -322,7 +327,7 @@ public class Lucs {
                                     String content = null;
                                     if (existing == null || changed) {
                                         weight = MEMORY_GATE.acquire(estimateHeapCost(file, fileSize));
-                                        content = extractText(file);
+                                        content = extractor.extract(file);
                                     }
                                     synchronized (lock) {
                                         if (existing == null) {
@@ -350,33 +355,27 @@ public class Lucs {
                                             obs.onFile(relPath, IndexAction.UNCHANGED);
                                         }
                                     }
-                                    } catch (Exception e) {
-                                        synchronized (lock) {
-                                            reportIndexFailure(relPath, e, obs);
-                                        }
-                                    } finally {
-                                        MEMORY_GATE.release(weight);
+                                } catch (Exception e) {
+                                    synchronized (lock) {
+                                        reportIndexFailure(relPath, e, obs);
                                     }
-                            }));
+                                } finally {
+                                    MEMORY_GATE.release(weight);
+                                }
+                            });
+                            pending.addLast(new PendingFile(relPath, future));
+                            return FileVisitResult.CONTINUE;
                         }
-                        for (int i = 0; i < futures.size(); i++) {
-                            try {
-                                futures.get(i).get();
-                            } catch (ExecutionException e) {
-                                Throwable cause = e.getCause() != null ? e.getCause() : e;
-                                Exception error = cause instanceof Exception exception
-                                        ? exception
-                                        : new Exception("Index worker failed", cause);
-                                reportIndexFailure(found.get(i).relPath(), error, obs);
-                            }
-                        }
-                    } finally {
-                        shutdownAndAwait(pool);
+                    });
+                    while (!pending.isEmpty()) {
+                        awaitFile(pending.removeFirst(), obs, lock);
                     }
+                } finally {
+                    shutdownAndAwait(pool);
                 }
 
                 // Skipped when cancelled: unseen paths would wrongly look deleted.
-                if (!cancelled[0]) {
+                if (!cancelled.get()) {
                     for (DocMeta doc : existingDocs.values()) {
                         if (!seenPaths.contains(doc.filePath())) {
                             deleteStmt.setLong(1, doc.id());
@@ -393,12 +392,27 @@ public class Lucs {
                 stmt.execute("CHECKPOINT SYNC");
             }
             IndexStats stats = new IndexStats(counts[0], counts[1], counts[2], counts[3]);
-            if (cancelled[0]) {
+            if (cancelled.get()) {
                 obs.onCancel(stats);
             } else {
                 obs.onFinish(stats);
             }
             return stats;
+        }
+    }
+
+    private static void awaitFile(PendingFile pending, IndexObserver observer, Object lock)
+            throws InterruptedException {
+        try {
+            pending.future().get();
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            Exception error = cause instanceof Exception exception
+                    ? exception
+                    : new Exception("Index worker failed", cause);
+            synchronized (lock) {
+                reportIndexFailure(pending.relPath(), error, observer);
+            }
         }
     }
 

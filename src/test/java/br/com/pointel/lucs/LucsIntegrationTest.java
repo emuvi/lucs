@@ -3,6 +3,7 @@ package br.com.pointel.lucs;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -13,8 +14,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -53,6 +57,76 @@ class LucsIntegrationTest {
 
         assertTrue(Files.isHidden(indexDir));
         assertEquals(1, Lucs.searchFolder(tempDir, "searchable").size());
+    }
+
+    @Test
+    void shouldExtractMultipleDocumentsInParallel() throws Exception {
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2);
+        Files.writeString(tempDir.resolve("first.txt"), "parallelcontent");
+        Files.writeString(tempDir.resolve("second.txt"), "parallelcontent");
+        CountDownLatch started = new CountDownLatch(2);
+
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir, null, file -> {
+            started.countDown();
+            if (!started.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Document extraction did not run in parallel");
+            }
+            return Files.readString(file.toPath());
+        });
+
+        assertEquals(new Lucs.IndexStats(2, 0, 0, 0), stats);
+        assertEquals(2, Lucs.searchFolder(tempDir, "parallelcontent").size());
+    }
+
+    @Test
+    void shouldProcessFilesDuringScanningAndPreserveUnvisitedEntriesOnCancellation() throws Exception {
+        Path oldFile = tempDir.resolve("old.txt");
+        Files.writeString(oldFile, "previouscontent");
+        Lucs.indexFolder(tempDir);
+        Files.delete(oldFile);
+        Files.writeString(tempDir.resolve("first.txt"), "newcontent");
+        Files.writeString(tempDir.resolve("second.txt"), "newcontent");
+
+        Thread scanningThread = Thread.currentThread();
+        AtomicInteger visited = new AtomicInteger();
+        CountDownLatch processed = new CountDownLatch(1);
+        AtomicBoolean cancelled = new AtomicBoolean();
+        Lucs.IndexObserver observer = new Lucs.IndexObserver() {
+            @Override
+            public boolean isCancelled() {
+                if (Thread.currentThread() == scanningThread && visited.incrementAndGet() == 2) {
+                    try {
+                        if (!processed.await(10, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Processing did not start during scanning");
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("Interrupted while waiting for indexing", e);
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onFile(String relativePath, Lucs.IndexAction action) {
+                if (action == Lucs.IndexAction.CREATED) {
+                    processed.countDown();
+                }
+            }
+
+            @Override
+            public void onCancel(Lucs.IndexStats stats) {
+                cancelled.set(true);
+            }
+        };
+
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir, observer);
+
+        assertTrue(cancelled.get());
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), stats);
+        assertEquals(1, Lucs.searchFolder(tempDir, "newcontent").size());
+        assertEquals(1, Lucs.searchFolder(tempDir, "previouscontent").size());
     }
 
     @Test
