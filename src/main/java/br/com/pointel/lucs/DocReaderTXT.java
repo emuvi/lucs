@@ -8,13 +8,15 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Date;
 import java.util.List;
+import org.apache.commons.io.FilenameUtils;
+import org.jsoup.Jsoup;
 
 /**
  * Reads text files as UTF-8 by default, with overloads for an explicitly chosen
  * character set.
  *
- * <p>Supported extensions are listed by {@link DocReaderTXTUtils}. The reader
- * treats file contents as text and does not validate their encoding or syntax.
+ * <p>Supported extensions are listed by {@link DocReaderTXTUtils}. HTML files
+ * are parsed into text; other files are returned as decoded without syntax validation.
  */
 public class DocReaderTXT {
     
@@ -44,22 +46,27 @@ public class DocReaderTXT {
      * Reads the complete file and decodes it as UTF-8. Malformed input bytes are
      * replaced according to the JDK's standard UTF-8 decoder behavior.
      *
-     * @return the raw string content of the file
+     * @return extracted HTML text, or the raw string content for other files
      * @throws Exception if the file cannot be read
      */
     public String read() throws Exception {
-        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        return read(StandardCharsets.UTF_8);
     }
 
     /**
      * Reads and decodes the complete file using the supplied character set.
      *
      * @param charset character set used to decode the bytes
-     * @return the raw string content of the file
+     * @return extracted HTML text, or the raw string content for other files
      * @throws Exception if the file cannot be read
      */
     public String read(Charset charset) throws Exception {
-        return new String(Files.readAllBytes(file.toPath()), charset);
+        String content = new String(Files.readAllBytes(file.toPath()), charset);
+        String extension = FilenameUtils.getExtension(file.getName());
+        if (extension.equalsIgnoreCase("htm") || extension.equalsIgnoreCase("html")) {
+            return Jsoup.parse(content).text();
+        }
+        return content;
     }
 
     /**

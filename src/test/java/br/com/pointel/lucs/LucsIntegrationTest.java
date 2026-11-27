@@ -170,6 +170,24 @@ class LucsIntegrationTest {
     }
 
     @Test
+    void shouldIndexOnlyExtractedHtmlText() throws Exception {
+        Files.writeString(tempDir.resolve("page.html"), """
+                <html><head><style>.styletoken { color: red }</style></head><body>
+                <p data-marker="attributetoken">visibleword caf&eacute;</p>
+                <!-- commenttoken --><script>const scripttoken = 1;</script>
+                </body></html>
+                """);
+
+        Lucs.indexFolder(tempDir);
+
+        assertEquals(1, Lucs.searchFolder(tempDir, "visibleword").size());
+        assertEquals(1, Lucs.searchFolder(tempDir, "café").size());
+        for (String token : List.of("styletoken", "attributetoken", "commenttoken", "scripttoken")) {
+            assertTrue(Lucs.searchFolder(tempDir, token).isEmpty(), token);
+        }
+    }
+
+    @Test
     void shouldContinueIndexingWhenOneOfficeFileIsEmpty() throws Exception {
         Files.writeString(tempDir.resolve("first.txt"), "A searchable valid document.");
         Files.writeString(tempDir.resolve("second.txt"), "Another searchable valid document.");

@@ -83,6 +83,38 @@ class DocReaderTest {
     }
 
     @Test
+    void shouldExtractHtmlTextWithoutMarkupOrCode() throws Exception {
+        Path htmlPath = tempDir.resolve("page.html");
+        Files.writeString(htmlPath, """
+                <!doctype html><html><head><title>Page title</title>
+                <style>.secret { color: red }</style></head><body>
+                <p>Ol&aacute; <b>mundo</b> &amp; <a href="attributevalue">amigos</a></p>
+                <!-- hidden comment --><script>if (a < b) { secretCode(); }</script>
+                <p>Second<br>line</p></body></html>
+                """);
+
+        DocReader reader = new DocReader(htmlPath.toFile());
+        assertEquals("Page title Olá mundo & amigos Second line", reader.read());
+        assertEquals(List.of(reader.read()), reader.readLines());
+        assertEquals("Page", reader.readPreview(4));
+        assertEquals(8, reader.getWordCount());
+    }
+
+    @Test
+    void shouldExtractHtmUsingTheRequestedCharsetAndKeepOtherTextUnchanged() throws Exception {
+        Path htmPath = tempDir.resolve("page.HTM");
+        Files.writeString(htmPath, "<p>café &amp; tea</p>", StandardCharsets.ISO_8859_1);
+        DocReaderTXT reader = new DocReaderTXT(htmPath.toFile());
+
+        assertEquals("café & tea", reader.read(StandardCharsets.ISO_8859_1));
+        assertEquals(List.of("café & tea"), reader.readLines(StandardCharsets.ISO_8859_1));
+
+        Path textPath = tempDir.resolve("source.txt");
+        Files.writeString(textPath, "<p>plain &amp; text</p>");
+        assertEquals("<p>plain &amp; text</p>", new DocReader(textPath.toFile()).read());
+    }
+
+    @Test
     void shouldReadPdfFileThroughDocReader() throws Exception {
         File pdfFile = tempDir.resolve("document.pdf").toFile();
         try (PDDocument doc = new PDDocument()) {

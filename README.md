@@ -76,6 +76,10 @@ deleted files, and leaves unchanged files alone. If an individual file cannot
 be indexed, its error is printed and indexing continues with the remaining files.
 The command reports counts for each successfully processed category.
 
+HTML (`.htm` and `.html`) is indexed as text, without markup, scripts, or styles;
+character references are decoded. Existing HTML entries are refreshed when their
+file size or modification time changes.
+
 ### Search an index
 
 ```shell

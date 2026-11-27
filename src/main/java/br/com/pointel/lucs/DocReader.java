@@ -67,7 +67,8 @@ public class DocReader {
     /**
      * Extracts text using the reader selected by the file extension. PDF page
      * text includes extracted annotation contents; Office extraction follows
-     * the format-specific Apache POI extractor.
+     * the format-specific Apache POI extractor. HTML files yield text without
+     * markup, scripts, or styles.
      *
      * @return extracted text, or an empty string for an unsupported extension
      * @throws Exception if the file cannot be read or parsed
