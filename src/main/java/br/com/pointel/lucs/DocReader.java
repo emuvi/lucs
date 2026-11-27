@@ -8,12 +8,12 @@ import java.util.List;
 import org.apache.commons.io.FilenameUtils;
 
 /**
- * Reads text and metadata from supported PDF, Microsoft Office, and plain-text
+ * Reads text and metadata from supported PDF, Microsoft Office, OpenDocument, and plain-text
  * documents through a single interface.
  *
  * <p>The reader selects a format from the file extension using
- * {@link DocReaderPDFUtils}, {@link DocReaderMSOUtils}, and
- * {@link DocReaderTXTUtils}; it does not validate file contents until a read
+ * {@link DocReaderPDFUtils}, {@link DocReaderMSOUtils}, {@link DocReaderODFUtils},
+ * and {@link DocReaderTXTUtils}; it does not validate file contents until a read
  * operation is performed. Unsupported extensions return empty or zero values
  * where documented, or {@code null} for unavailable metadata.
  */
@@ -22,6 +22,7 @@ public class DocReader {
     private enum Format {
         PDF,
         OFFICE,
+        OPEN_DOCUMENT,
         TEXT,
         UNSUPPORTED
     }
@@ -36,6 +37,7 @@ public class DocReader {
     public static boolean canRead(File file) {
         return DocReaderPDF.canRead(file)
                 || DocReaderMSO.canRead(file)
+                || DocReaderODF.canRead(file)
                 || DocReaderTXT.canRead(file);
     }
 
@@ -48,6 +50,9 @@ public class DocReader {
         }
         if (DocReaderMSO.canRead(file)) {
             return Format.OFFICE;
+        }
+        if (DocReaderODF.canRead(file)) {
+            return Format.OPEN_DOCUMENT;
         }
         if (DocReaderTXT.canRead(file)) {
             return Format.TEXT;
@@ -78,6 +83,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).read();
             case OFFICE -> new DocReaderMSO(file).read();
+            case OPEN_DOCUMENT -> new DocReaderODF(file).read();
             case TEXT -> new DocReaderTXT(file).read();
             case UNSUPPORTED -> "";
         };
@@ -86,7 +92,10 @@ public class DocReader {
     /**
      * Returns the count reported for the document format. Office Word counts
      * use document metadata, Excel counts use sheets, and PowerPoint counts
-     * use slides. Plain-text files report one; unsupported extensions report zero.
+     * use slides. OpenDocument spreadsheets, presentations and drawings report
+     * sheets, slides or drawing pages; other OpenDocument files use their
+     * recorded page count or one if absent.
+     * Plain-text files report one; unsupported extensions report zero.
      *
      * @return the format-specific count, or {@code 0} for an unsupported extension
      * @throws Exception if the document or its metadata cannot be read
@@ -95,6 +104,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).countPages();
             case OFFICE -> new DocReaderMSO(file).countPages();
+            case OPEN_DOCUMENT -> new DocReaderODF(file).countPages();
             case TEXT -> new DocReaderTXT(file).countPages();
             case UNSUPPORTED -> 0;
         };
@@ -113,7 +123,7 @@ public class DocReader {
     public BufferedImage getPageAsImage(int pageNumber, int dpi) throws Exception {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).getPageAsImage(pageNumber, dpi);
-            case OFFICE, TEXT, UNSUPPORTED -> null;
+            case OFFICE, OPEN_DOCUMENT, TEXT, UNSUPPORTED -> null;
         };
     }
 
@@ -172,6 +182,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).readLines();
             case OFFICE -> new DocReaderMSO(file).readLines();
+            case OPEN_DOCUMENT -> new DocReaderODF(file).readLines();
             case TEXT -> new DocReaderTXT(file).readLines();
             case UNSUPPORTED -> new ArrayList<>();
         };
@@ -190,6 +201,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).readPreview(length);
             case OFFICE -> new DocReaderMSO(file).readPreview(length);
+            case OPEN_DOCUMENT -> new DocReaderODF(file).readPreview(length);
             case TEXT -> new DocReaderTXT(file).readPreview(length);
             case UNSUPPORTED -> "";
         };
@@ -206,6 +218,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).getWordCount();
             case OFFICE -> new DocReaderMSO(file).getWordCount();
+            case OPEN_DOCUMENT -> new DocReaderODF(file).getWordCount();
             case TEXT -> new DocReaderTXT(file).getWordCount();
             case UNSUPPORTED -> 0;
         };
@@ -222,6 +235,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).getCharCount();
             case OFFICE -> new DocReaderMSO(file).getCharCount();
+            case OPEN_DOCUMENT -> new DocReaderODF(file).getCharCount();
             case TEXT -> new DocReaderTXT(file).getCharCount();
             case UNSUPPORTED -> 0;
         };
@@ -237,6 +251,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).getAuthor();
             case OFFICE -> new DocReaderMSO(file).getAuthor();
+            case OPEN_DOCUMENT -> new DocReaderODF(file).getAuthor();
             case TEXT, UNSUPPORTED -> null;
         };
     }
@@ -251,6 +266,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).getTitle();
             case OFFICE -> new DocReaderMSO(file).getTitle();
+            case OPEN_DOCUMENT -> new DocReaderODF(file).getTitle();
             case TEXT, UNSUPPORTED -> null;
         };
     }
@@ -267,6 +283,7 @@ public class DocReader {
         return switch (format()) {
             case PDF -> new DocReaderPDF(file).getCreationDate();
             case OFFICE -> new DocReaderMSO(file).getCreationDate();
+            case OPEN_DOCUMENT -> new DocReaderODF(file).getCreationDate();
             case TEXT -> new DocReaderTXT(file).getCreationDate();
             case UNSUPPORTED -> null;
         };

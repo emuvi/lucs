@@ -421,8 +421,9 @@ public class Lucs {
     /** Estimates the heap needed to parse a file, since parsers expand compressed formats. */
     private static long estimateHeapCost(File file, long fileSize) {
         String name = file.getName().toLowerCase();
-        boolean ooxml = name.endsWith(".docx") || name.endsWith(".xlsx") || name.endsWith(".pptx");
-        long factor = ooxml ? 30 : name.endsWith(".pdf") ? 8 : 6;
+        boolean compressedOffice = name.endsWith(".docx") || name.endsWith(".xlsx")
+                || name.endsWith(".pptx") || DocReaderODF.canRead(file);
+        long factor = compressedOffice ? 30 : name.endsWith(".pdf") ? 8 : 6;
         return Math.max(1L << 20, fileSize * factor);
     }
 

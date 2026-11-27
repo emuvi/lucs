@@ -122,7 +122,9 @@ public class LucsGUI extends JFrame {
 
                 Use + to add folders, select one or more with Ctrl or Shift, and press # to create or update their indexes. Each folder has its own progress window. Lucs scans the selected folder and its subfolders, excluding any .lucs directories, and stores the index in a hidden .lucs folder inside the selected folder.
 
-                Lucs extracts text from supported PDF, Word, Excel and PowerPoint documents, and text or code files such as .txt, .md, .htm, .html, .php, .phtml, .java, .py and .log. HTML markup, scripts and styles are excluded; whitespace sequences in extracted text are replaced by a single space. Unsupported files are skipped. The original files are not changed.
+                Lucs extracts text from supported PDF, Microsoft Office and OpenDocument/OpenOffice files (including .odt, .ods, .odp and .odg), and text or code files such as .txt, .md, .htm, .html, .php, .phtml, .java, .py and .log. Base (.odb) forms and reports can contain searchable text, but database table data is not read. Encrypted documents are reported as errors.
+
+                HTML markup, scripts and styles are excluded; whitespace sequences in extracted text are replaced by a single space. Unsupported files are skipped. The original files are not changed.
 
                 Indexing reads multiple documents in parallel. On later runs, new files are added, files with a changed size or modification time are reindexed, and entries for deleted files are removed. Files whose size and modification time both stay the same are not re-read. Run indexing again to include changes before searching.
 

@@ -1,5 +1,5 @@
 /**
- * Document extraction, indexing, and full-text search for PDF, Microsoft Office,
+ * Document extraction, indexing, and full-text search for PDF, Microsoft Office, OpenDocument,
  * plain-text, and source-code files.
  *
  * <p>{@link br.com.pointel.lucs.Lucs} provides the indexing and search API,

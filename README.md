@@ -1,6 +1,6 @@
 # Lucs
 
-Lucs is a Java library and command-line application for indexing and searching documents with Apache Lucene and H2. It extracts text from supported text and code files, PDFs, and Microsoft Office documents.
+Lucs is a Java library and command-line application for indexing and searching documents with Apache Lucene and H2. It extracts text from supported text and code files, PDFs, Microsoft Office, and OpenDocument/OpenOffice files.
 
 ## Requirements
 
@@ -82,6 +82,15 @@ HTML (`.htm` and `.html`) is indexed as text, without markup, scripts, or styles
 character references are decoded. For every format, sequences matching Java's
 `\s+` are replaced by one space in extracted text, including line breaks.
 Existing entries are refreshed when their file size or modification time changes.
+
+OpenDocument support includes text, spreadsheet, presentation, drawing, chart,
+image and formula documents and templates (`.odt`, `.ods`, `.odp`, `.odg`,
+`.odc`, `.odi`, `.odf`, `.ott`, `.ots`, `.otp`, `.otg`, `.otc`, `.oti`, `.otf`),
+master and web documents (`.odm`, `.oth`), flat XML (`.fodt`, `.fods`, `.fodp`,
+`.fodg`), and legacy OpenOffice formats (`.sxw`, `.stw`, `.sxg`, `.sxc`, `.stc`,
+`.sxi`, `.sti`, `.sxd`, `.std`, `.sxm`). For Base (`.odb`), document text in
+packaged forms and reports can be extracted, but embedded or external database
+table data is not read. Encrypted documents are reported as errors.
 
 ### Search an index
 

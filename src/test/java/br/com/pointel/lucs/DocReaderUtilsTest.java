@@ -82,4 +82,17 @@ class DocReaderUtilsTest {
         assertTrue(allExtensions.containsAll(List.of("doc", "docx", "xls", "xlsx", "ppt", "pptx")));
     }
 
+    @Test
+    void shouldIdentifyOpenDocumentAndLegacyExtensions() {
+        assertTrue(DocReaderODFUtils.isODFFile("document.ODT"));
+        assertTrue(DocReaderODFUtils.isODFFile(new File("sheet.ods")));
+        assertTrue(DocReaderODFUtils.isODFFile("slides.fodp"));
+        assertTrue(DocReaderODFUtils.isODFFile("template.ott"));
+        assertTrue(DocReaderODFUtils.isODFFile("legacy.sxw"));
+        assertFalse(DocReaderODFUtils.isODFFile("document.docx"));
+        assertFalse(DocReaderODFUtils.isODFFile("no_extension"));
+        assertTrue(DocReaderODFUtils.getAllExtensions().stream()
+                .allMatch(extension -> DocReaderODFUtils.isODFFile("document." + extension)));
+    }
+
 }
