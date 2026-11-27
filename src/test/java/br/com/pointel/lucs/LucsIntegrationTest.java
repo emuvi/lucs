@@ -518,7 +518,7 @@ class LucsIntegrationTest {
     }
 
     @Test
-    void shouldNotReindexFileWhenOnlyTimestampChangesWithoutContentModification() throws Exception {
+    void shouldReindexFileWhenOnlyTimestampChanges() throws Exception {
         Path doc = tempDir.resolve("touched.txt");
         Files.writeString(doc, "unchanged unique content");
         long initialMillis = System.currentTimeMillis() - 60_000;
@@ -539,8 +539,8 @@ class LucsIntegrationTest {
         long actualTouchedMillis = Files.getLastModifiedTime(doc).toMillis();
 
         extracted.clear();
-        assertEquals(new Lucs.IndexStats(0, 0, 0, 1), Lucs.indexFolder(tempDir, null, trackingExtractor));
-        assertTrue(extracted.isEmpty(), "Timestamp-only change with identical bytes must not re-extract");
+        assertEquals(new Lucs.IndexStats(0, 1, 0, 0), Lucs.indexFolder(tempDir, null, trackingExtractor));
+        assertEquals(List.of("touched.txt"), extracted);
         assertEquals(List.of("touched.txt"), Lucs.searchFolder(tempDir, "unique").stream()
                 .map(Lucs.SearchResult::relativePath).toList());
 
@@ -553,17 +553,17 @@ class LucsIntegrationTest {
                      WHERE D.FILE_PATH = 'touched.txt'
                      """)) {
             assertTrue(rs.next());
-            assertEquals(actualInitialMillis, rs.getLong(1), "DOCUMENTS row must not be updated when content is unchanged");
-            assertEquals(actualTouchedMillis, rs.getLong(2), "DOCUMENT_STATE should cache refreshed timestamp");
+            assertEquals(actualTouchedMillis, rs.getLong(1));
+            assertEquals(actualTouchedMillis, rs.getLong(2));
         }
 
-        // Subsequent run must now hit the metadata fast-path as unchanged too.
+        extracted.clear();
         assertEquals(new Lucs.IndexStats(0, 0, 0, 1), Lucs.indexFolder(tempDir, null, trackingExtractor));
         assertTrue(extracted.isEmpty());
     }
 
     @Test
-    void shouldReindexModifiedFileEvenWhenSizeAndTimestampMatchRightAfterIndexing() throws Exception {
+    void shouldSkipFileWhenSizeAndTimestampRemainUnchanged() throws Exception {
         Path doc = tempDir.resolve("racy.txt");
         Files.writeString(doc, "alpha123");
         FileTime originalTime = Files.getLastModifiedTime(doc);
@@ -574,10 +574,81 @@ class LucsIntegrationTest {
         Files.writeString(doc, "bravo456");
         Files.setLastModifiedTime(doc, originalTime);
 
+        assertEquals(new Lucs.IndexStats(0, 0, 0, 1), Lucs.indexFolder(tempDir));
+        assertEquals(1, Lucs.searchFolder(tempDir, "alpha123").size());
+        assertTrue(Lucs.searchFolder(tempDir, "bravo456").isEmpty());
+    }
+
+    @Test
+    void shouldReindexWhenOnlySizeChanges() throws Exception {
+        Path doc = tempDir.resolve("resized.txt");
+        Files.writeString(doc, "original");
+        FileTime originalTime = Files.getLastModifiedTime(doc);
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), Lucs.indexFolder(tempDir));
+
+        Files.writeString(doc, "replacement content");
+        Files.setLastModifiedTime(doc, originalTime);
         assertEquals(new Lucs.IndexStats(0, 1, 0, 0), Lucs.indexFolder(tempDir));
-        assertTrue(Lucs.searchFolder(tempDir, "alpha123").isEmpty());
-        assertEquals(List.of("racy.txt"), Lucs.searchFolder(tempDir, "bravo456").stream()
-                .map(Lucs.SearchResult::relativePath).toList());
+        assertTrue(Lucs.searchFolder(tempDir, "original").isEmpty());
+        assertEquals(1, Lucs.searchFolder(tempDir, "replacement").size());
+    }
+
+    @Test
+    void shouldPreservePriorIndexWhenFileChangesDuringExtraction() throws Exception {
+        Path doc = tempDir.resolve("changing.txt");
+        Files.writeString(doc, "original");
+        assertEquals(new Lucs.IndexStats(1, 0, 0, 0), Lucs.indexFolder(tempDir));
+        Files.writeString(doc, "changed1 longer");
+        List<String> failures = new CopyOnWriteArrayList<>();
+        Lucs.IndexObserver observer = new Lucs.IndexObserver() {
+            @Override
+            public void onError(String relativePath, Exception error) {
+                failures.add(relativePath);
+            }
+        };
+        Lucs.IndexStats stats = Lucs.indexFolder(tempDir, observer, file -> {
+            String text = Files.readString(file.toPath());
+            Files.writeString(file.toPath(), "changed2 even longer");
+            return text;
+        });
+
+        assertEquals(new Lucs.IndexStats(0, 0, 0, 0), stats);
+        assertEquals(List.of("changing.txt"), failures);
+        assertEquals(1, Lucs.searchFolder(tempDir, "original").size());
+        assertTrue(Lucs.searchFolder(tempDir, "changed1").isEmpty());
+        assertEquals(new Lucs.IndexStats(0, 1, 0, 0), Lucs.indexFolder(tempDir));
+        assertEquals(1, Lucs.searchFolder(tempDir, "changed2").size());
+    }
+
+    @Test
+    void shouldUpdateIndexesCreatedWithRequiredContentHashes() throws Exception {
+        Path doc = tempDir.resolve("old-index.txt");
+        Files.writeString(doc, "previous");
+        Lucs.indexFolder(tempDir);
+        try (var conn = DriverManager.getConnection(Lucs.getJdbcUrl(tempDir));
+             var stmt = conn.createStatement()) {
+            stmt.execute("UPDATE DOCUMENT_STATE SET CONTENT_HASH = 'oldhash'");
+            stmt.execute("ALTER TABLE DOCUMENT_STATE ALTER COLUMN CONTENT_HASH SET NOT NULL");
+        }
+
+        assertEquals(new Lucs.IndexStats(0, 0, 0, 1), Lucs.indexFolder(tempDir));
+        try (var conn = DriverManager.getConnection(Lucs.getJdbcUrl(tempDir));
+             var stmt = conn.createStatement();
+             var rs = stmt.executeQuery("SELECT CONTENT_HASH FROM DOCUMENT_STATE")) {
+            assertTrue(rs.next());
+            assertEquals("oldhash", rs.getString(1));
+        }
+        Files.writeString(doc, "updated");
+        Files.writeString(tempDir.resolve("new.txt"), "newdocument");
+        assertEquals(new Lucs.IndexStats(1, 1, 0, 0), Lucs.indexFolder(tempDir));
+        assertEquals(1, Lucs.searchFolder(tempDir, "updated").size());
+        assertEquals(1, Lucs.searchFolder(tempDir, "newdocument").size());
+        try (var conn = DriverManager.getConnection(Lucs.getJdbcUrl(tempDir));
+             var stmt = conn.createStatement();
+             var rs = stmt.executeQuery("SELECT COUNT(*) FROM DOCUMENT_STATE WHERE CONTENT_HASH IS NULL")) {
+            assertTrue(rs.next());
+            assertEquals(2, rs.getInt(1));
+        }
     }
 
     @Test
