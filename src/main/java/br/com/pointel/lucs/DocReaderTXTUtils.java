@@ -16,7 +16,7 @@ public class DocReaderTXTUtils {
      * periods. This public array is mutable; changing it changes recognition
      * results.
      */
-    public static String[] TXT_EXTENSIONS = new String[]{ "txt", "md", "htm", "html", "php", "phtml", "java", "py", "log" };
+    public static String[] TXT_EXTENSIONS = new String[]{ "txt", "md", "htm", "html", "php", "phtml", "java", "py", "log", "csv" };
 
     /**
      * Checks whether the file name has a supported plain-text extension.
