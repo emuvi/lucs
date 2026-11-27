@@ -494,8 +494,16 @@ public class LucsGUI extends JFrame {
      * shown on the Swing event-dispatch thread.
      */
     public static void launch() {
-        FlatLightLaf.setup();
-        SwingUtilities.invokeLater(() -> new LucsGUI().setVisible(true));
+        SwingUtilities.invokeLater(() -> {
+            try {
+                FlatLightLaf.setup();
+            } catch (Exception ex) {
+                java.util.logging.Logger.getLogger(LucsGUI.class.getName())
+                        .log(java.util.logging.Level.WARNING, 
+                             "FlatLaf setup failed, using default look and feel", ex);
+            }
+            new LucsGUI().setVisible(true);
+        });
     }
 
     /**

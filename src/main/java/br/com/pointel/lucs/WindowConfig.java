@@ -61,22 +61,41 @@ final class WindowConfig {
         if (trackingInstalled) {
             return;
         }
-        AWTEventListener listener = event -> {
-            if (event instanceof WindowEvent windowEvent
-                    && windowEvent.getID() == WindowEvent.WINDOW_OPENED
-                    && windowEvent.getWindow() instanceof RootPaneContainer) {
-                Window window = windowEvent.getWindow();
-                registerWindow(window, defaultWindowId(window), window.getOwner());
-            }
-        };
-        Toolkit.getDefaultToolkit().addAWTEventListener(listener, AWTEvent.WINDOW_EVENT_MASK);
-        trackingInstalled = true;
+        try {
+            AWTEventListener listener = event -> {
+                try {
+                    if (event instanceof WindowEvent windowEvent
+                            && windowEvent.getID() == WindowEvent.WINDOW_OPENED
+                            && windowEvent.getWindow() instanceof RootPaneContainer) {
+                        Window window = windowEvent.getWindow();
+                        registerWindow(window, defaultWindowId(window), window.getOwner());
+                    }
+                } catch (Exception ex) {
+                    LOGGER.log(Level.WARNING, "Error in AWTEventListener", ex);
+                }
+            };
+            Toolkit.getDefaultToolkit().addAWTEventListener(listener, AWTEvent.WINDOW_EVENT_MASK);
+            trackingInstalled = true;
+        } catch (Exception ex) {
+            LOGGER.log(Level.WARNING, "Could not install window tracking", ex);
+            trackingInstalled = true; // Prevent retries
+        }
     }
 
     private static void applyIcon(Window window) {
-        java.net.URL url = WindowConfig.class.getResource("/lucs.png");
-        if (url != null) {
-            window.setIconImage(Toolkit.getDefaultToolkit().getImage(url));
+        try {
+            java.net.URL url = WindowConfig.class.getResource("/lucs.png");
+            if (url != null) {
+                try {
+                    window.setIconImage(Toolkit.getDefaultToolkit().getImage(url));
+                } catch (Exception ex) {
+                    LOGGER.log(Level.WARNING, "Could not set window icon", ex);
+                    // Icon is not critical, continue anyway
+                }
+            }
+        } catch (Exception ex) {
+            LOGGER.log(Level.WARNING, "Error loading icon resource", ex);
+            // Icon is not critical, continue anyway
         }
     }
 
@@ -130,20 +149,47 @@ final class WindowConfig {
     private static void restoreWindowBounds(Window window, String windowId, Window positioningOwner) {
         try {
             Rectangle bounds = APPLICATION_CONFIG.loadBounds(windowId);
-            if (bounds != null && isOnScreen(bounds)) {
+            if (bounds != null && isOnScreen(bounds) && bounds.width > 0 && bounds.height > 0) {
                 synchronized (NORMAL_BOUNDS) {
                     NORMAL_BOUNDS.put(window, bounds);
                 }
-                window.setBounds(bounds);
+                try {
+                    window.setBounds(bounds);
+                } catch (Exception ex) {
+                    LOGGER.log(Level.WARNING, "Could not set window bounds, using default location", ex);
+                    setDefaultLocation(window, positioningOwner);
+                    return;
+                }
                 if (window instanceof Frame frame && APPLICATION_CONFIG.loadMaximized(windowId)) {
-                    frame.setExtendedState(frame.getExtendedState() | Frame.MAXIMIZED_BOTH);
+                    try {
+                        frame.setExtendedState(frame.getExtendedState() | Frame.MAXIMIZED_BOTH);
+                    } catch (Exception ex) {
+                        LOGGER.log(Level.WARNING, "Could not maximize window", ex);
+                    }
                 }
             } else {
-                window.setLocationRelativeTo(positioningOwner);
+                setDefaultLocation(window, positioningOwner);
             }
         } catch (IOException ex) {
             LOGGER.log(Level.SEVERE, "Could not read config.ini window geometry for " + windowId, ex);
-            window.setLocationRelativeTo(positioningOwner);
+            setDefaultLocation(window, positioningOwner);
+        } catch (Exception ex) {
+            LOGGER.log(Level.SEVERE, "Unexpected error restoring window bounds for " + windowId, ex);
+            setDefaultLocation(window, positioningOwner);
+        }
+    }
+
+    private static void setDefaultLocation(Window window, Window positioningOwner) {
+        try {
+            if (positioningOwner != null && positioningOwner.isDisplayable()) {
+                window.setLocationRelativeTo(positioningOwner);
+            } else {
+                // Fallback: center on screen or use default
+                window.setLocationRelativeTo(null);
+            }
+        } catch (Exception ex) {
+            LOGGER.log(Level.WARNING, "Could not set window location", ex);
+            // Last resort: let the system decide
         }
     }
 

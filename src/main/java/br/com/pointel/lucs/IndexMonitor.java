@@ -74,16 +74,19 @@ public class IndexMonitor extends JFrame implements Lucs.IndexObserver {
     }
 
     private void updateCounters() {
+        if (!isDisplayable()) return;
         counters.setText(String.format("Created: %d  Modified: %d  Deleted: %d  Unchanged: %d  Failed: %d",
                 created, modified, deleted, unchanged, failed));
     }
 
     private void append(String line) {
+        if (!isDisplayable()) return;
         log.addElement(line);
         logList.ensureIndexIsVisible(log.size() - 1);
     }
 
     private void finished(String message) {
+        if (!isDisplayable()) return;
         bar.setIndeterminate(false);
         bar.setValue(bar.getMaximum());
         close.setEnabled(true);
@@ -100,19 +103,28 @@ public class IndexMonitor extends JFrame implements Lucs.IndexObserver {
     /** {@inheritDoc} */
     @Override
     public void onCancel(Lucs.IndexStats stats) {
-        SwingUtilities.invokeLater(() -> finished("Stopped by user. Files processed so far were kept in the index."));
+        SwingUtilities.invokeLater(() -> {
+            if (isDisplayable()) {
+                finished("Stopped by user. Files processed so far were kept in the index.");
+            }
+        });
     }
 
     /** {@inheritDoc} */
     @Override
     public void onStart(Path folder) {
-        SwingUtilities.invokeLater(() -> append("Started: " + folder));
+        SwingUtilities.invokeLater(() -> {
+            if (isDisplayable()) {
+                append("Started: " + folder);
+            }
+        });
     }
 
     /** {@inheritDoc} */
     @Override
     public void onFile(String relativePath, Lucs.IndexAction action) {
         SwingUtilities.invokeLater(() -> {
+            if (!isDisplayable()) return;
             switch (action) {
                 case CREATED -> created++;
                 case MODIFIED -> modified++;
@@ -131,6 +143,7 @@ public class IndexMonitor extends JFrame implements Lucs.IndexObserver {
     @Override
     public void onError(String relativePath, Exception error) {
         SwingUtilities.invokeLater(() -> {
+            if (!isDisplayable()) return;
             Throwable cause = error.getCause() != null ? error.getCause() : error;
             append("Error on " + relativePath + ": " + cause);
         });
@@ -139,7 +152,11 @@ public class IndexMonitor extends JFrame implements Lucs.IndexObserver {
     /** {@inheritDoc} */
     @Override
     public void onFinish(Lucs.IndexStats stats) {
-        SwingUtilities.invokeLater(() -> finished("Finished."));
+        SwingUtilities.invokeLater(() -> {
+            if (isDisplayable()) {
+                finished("Finished.");
+            }
+        });
     }
 
     /**
