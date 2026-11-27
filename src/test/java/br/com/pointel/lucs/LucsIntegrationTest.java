@@ -2,6 +2,7 @@ package br.com.pointel.lucs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -14,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -258,6 +260,41 @@ class LucsIntegrationTest {
         List<Lucs.SearchResult> phraseResults = Lucs.searchFolder(tempDir, "\"rock & roll\"");
         assertEquals(List.of("a.txt", "b.txt"),
                 phraseResults.stream().map(Lucs.SearchResult::relativePath).toList());
+    }
+
+    @Test
+    void shouldSearchComplexLuceneQueriesAcrossIndexedFields() throws Exception {
+        Files.writeString(tempDir.resolve("report-one.txt"), "red fox quick lucene apple shared");
+        Files.writeString(tempDir.resolve("report-two.txt"), "red quick fox lucent banana shared");
+        Files.writeString(tempDir.resolve("notes.txt"), "red fox hidden carrot shared");
+        Files.writeString(tempDir.resolve("other.txt"), "blue fox delta shared");
+        Lucs.indexFolder(tempDir);
+
+        assertEquals(List.of("report-one.txt", "report-two.txt"), Lucs.searchFolder(
+                tempDir, Lucs.splitSearchText("(red AND fox) AND NOT hidden")).stream()
+                .map(Lucs.SearchResult::relativePath).sorted().toList());
+        assertEquals(List.of("notes.txt", "report-one.txt"), Lucs.searchFolder(
+                tempDir, "CONTENT:\"red fox\"").stream().map(Lucs.SearchResult::relativePath).sorted().toList());
+        assertEquals(3, Lucs.searchFolder(tempDir, "CONTENT:\"red fox\"~1").size());
+        assertEquals(2, Lucs.searchFolder(tempDir, "CONTENT:lucen*").size());
+        assertEquals(2, Lucs.searchFolder(tempDir, "CONTENT:lucene~1").size());
+        assertEquals(2, Lucs.searchFolder(tempDir, "CONTENT:[apple TO banana]").size());
+        assertEquals("report-one.txt", Lucs.searchFolder(tempDir, "lucene^2 OR lucent").get(0).relativePath());
+        String query = "FILE_NAME:report* AND CONTENT:fox";
+        assertEquals(2, Lucs.searchFolder(tempDir, query).size());
+        assertEquals(1, Lucs.searchFolderPage(tempDir, 1, 1, query).size());
+        assertThrows(SQLException.class, () -> Lucs.searchFolder(tempDir, "(red AND"));
+    }
+
+    @Test
+    void shouldCombineAQuotedBooleanWordWithOtherSearchTerms() throws Exception {
+        Files.writeString(tempDir.resolve("matching.txt"), "rock or roll music");
+        Files.writeString(tempDir.resolve("phrase-only.txt"), "rock or roll");
+        Lucs.indexFolder(tempDir);
+
+        assertEquals(List.of("matching.txt"), Lucs.searchFolder(
+                tempDir, Lucs.splitSearchText("\"rock OR roll\" music")).stream()
+                .map(Lucs.SearchResult::relativePath).toList());
     }
 
     @Test
@@ -519,6 +556,10 @@ class LucsIntegrationTest {
             String searchOutput = outBuffer.toString(StandardCharsets.UTF_8);
             assertTrue(searchOutput.contains("Files found (1):"));
             assertTrue(searchOutput.contains("cli_test.txt"));
+
+            outBuffer.reset();
+            LucsCMD.main(new String[]{"--search", tempDir.toString(), "unique AND (lucs OR missing)"});
+            assertTrue(outBuffer.toString(StandardCharsets.UTF_8).contains("cli_test.txt"));
 
             outBuffer.reset();
             LucsCMD.main(new String[]{"--search", tempDir.toString(), "nonexistent"});

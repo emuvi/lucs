@@ -39,6 +39,25 @@ class LucsUnitTest {
     }
 
     @Test
+    void shouldRecognizeOnlyUnquotedAndUnescapedBooleanOperators() {
+        assertEquals("\"rock OR roll\" AND music", Lucs.buildLuceneQuery("\"rock OR roll\"", "music"));
+        assertEquals("\\OR AND music", Lucs.buildLuceneQuery("\\OR", "music"));
+        assertEquals("rock AND (jazz OR blues)", Lucs.buildLuceneQuery("rock", "AND", "(jazz OR blues)"));
+        assertEquals("\"quoted \\\" AND  text\" AND music",
+                Lucs.buildLuceneQuery("\"quoted \\\" AND  text\"", "music"));
+    }
+
+    @Test
+    void shouldKeepGroupsRangesAndEscapedSpacesTogetherInGuiQueries() {
+        assertEquals(List.of("(red fox)", "CONTENT:[apple TO banana]", "\"rock OR roll\"", "escaped\\ space"),
+                List.of(Lucs.splitSearchText("(red fox) CONTENT:[apple TO banana] \"rock OR roll\" escaped\\ space")));
+        assertEquals("(red fox) AND shared",
+                Lucs.buildLuceneQuery(Lucs.splitSearchText("(red fox) shared")));
+        assertEquals("red AND (fox OR wolf)",
+                Lucs.buildLuceneQuery(Lucs.splitSearchText("red & (fox OR wolf)")));
+    }
+
+    @Test
     void shouldCombineOnlyNonBlankTermsWhenBuildingLuceneQuery() {
         assertEquals("lucene AND h2", Lucs.buildLuceneQuery("lucene", null, " ", "h2"));
         assertEquals("java OR h2", Lucs.buildLuceneQuery("java", "OR", null, "h2"));

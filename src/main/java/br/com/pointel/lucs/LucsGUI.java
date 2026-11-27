@@ -219,7 +219,7 @@ public class LucsGUI extends JFrame {
             JOptionPane.showMessageDialog(this, "Enter search terms.");
             return;
         }
-        String[] keys = text.split("\\s+(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)");
+        String[] keys = Lucs.splitSearchText(text);
         List<Path> notIndexed = new ArrayList<>();
         for (Path folder : folders) {
             if (!java.nio.file.Files.exists(folder.resolve(Lucs.INDEX_DIR_NAME).resolve(Lucs.DB_FILE_NAME))) {

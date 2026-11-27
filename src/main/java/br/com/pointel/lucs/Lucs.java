@@ -514,9 +514,11 @@ public class Lucs {
      *
      * <p>Results are ordered by descending BM25 score, with relative paths used
      * to break ties. When multiple non-empty terms are supplied without Boolean
-     * operators, they are joined with {@code AND}. Shorthand Boolean operators
-     * are normalized outside quoted text. An absent index, null/blank-only
-     * terms, or an empty query produces an empty list.
+     * operators, they are joined with {@code AND}. A single query uses Lucene's
+     * default {@code OR} between terms. Queries support Lucene syntax and the
+     * case-sensitive {@code FILE_NAME} and {@code CONTENT} fields. Shorthand
+     * Boolean operators are normalized outside quoted or escaped text. An absent
+     * index, null/blank-only terms, or an empty query produces an empty list.
      *
      * @param folderPath folder containing the index
      * @param keys search terms or a Lucene query; separate ordinary terms are
@@ -600,27 +602,77 @@ public class Lucs {
             return "";
         }
         List<String> nonEmpty = new ArrayList<>();
-        boolean hasBooleanOperators = false;
         for (String key : keys) {
             if (key != null && !key.isBlank()) {
-                String trimmed = normalizeOperators(key.trim());
-                nonEmpty.add(trimmed);
-                String upper = trimmed.toUpperCase();
-                if (upper.equals("AND") || upper.equals("OR") || upper.equals("NOT")
-                        || upper.contains(" AND ") || upper.contains(" OR ") || upper.contains(" NOT ")
-                        || upper.startsWith("AND ") || upper.startsWith("OR ") || upper.startsWith("NOT ")
-                        || upper.endsWith(" AND") || upper.endsWith(" OR")) {
-                    hasBooleanOperators = true;
-                }
+                nonEmpty.add(key.trim());
             }
         }
         if (nonEmpty.isEmpty()) {
             return "";
         }
-        if (hasBooleanOperators || nonEmpty.size() == 1) {
-            return String.join(" ", nonEmpty);
+        String query = normalizeOperators(String.join(" ", nonEmpty));
+        if (hasBooleanOperator(query) || nonEmpty.size() == 1) {
+            return query;
         }
-        return String.join(" AND ", nonEmpty);
+        return normalizeOperators(String.join(" AND ", nonEmpty));
+    }
+
+    private static boolean hasBooleanOperator(String query) {
+        StringBuilder token = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i <= query.length(); i++) {
+            char c = i == query.length() ? ' ' : query.charAt(i);
+            if (c == '\\' && i + 1 < query.length()) {
+                token.append('\0');
+                i++;
+            } else if (c == '"') {
+                quoted = !quoted;
+                token.append('\0');
+            } else if (!quoted && (Character.isWhitespace(c) || c == '(' || c == ')')) {
+                String word = token.toString();
+                if (word.equals("AND") || word.equals("OR") || word.equals("NOT")) {
+                    return true;
+                }
+                token.setLength(0);
+            } else {
+                token.append(c);
+            }
+        }
+        return false;
+    }
+
+    static String[] splitSearchText(String text) {
+        List<String> terms = new ArrayList<>();
+        StringBuilder term = new StringBuilder();
+        boolean quoted = false;
+        int depth = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length()) {
+                term.append(c).append(text.charAt(++i));
+            } else if (c == '"') {
+                quoted = !quoted;
+                term.append(c);
+            } else if (!quoted && Character.isWhitespace(c) && depth == 0) {
+                if (term.length() > 0) {
+                    terms.add(term.toString());
+                    term.setLength(0);
+                }
+            } else {
+                if (!quoted) {
+                    if (c == '(' || c == '[' || c == '{') {
+                        depth++;
+                    } else if ((c == ')' || c == ']' || c == '}') && depth > 0) {
+                        depth--;
+                    }
+                }
+                term.append(c);
+            }
+        }
+        if (term.length() > 0) {
+            terms.add(term.toString());
+        }
+        return terms.toArray(String[]::new);
     }
 
     /** Converts "&", "&&", "|", "||" and "!" outside quotes to Lucene AND, OR and NOT. */
@@ -653,7 +705,27 @@ public class Lucs {
                 out.append(c);
             }
         }
-        return out.toString().trim().replaceAll("\\s+(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", " ");
+        StringBuilder normalized = new StringBuilder();
+        quoted = false;
+        boolean pendingSpace = false;
+        for (int i = 0; i < out.length(); i++) {
+            char c = out.charAt(i);
+            if (!quoted && Character.isWhitespace(c)) {
+                pendingSpace = normalized.length() > 0;
+                continue;
+            }
+            if (pendingSpace) {
+                normalized.append(' ');
+                pendingSpace = false;
+            }
+            normalized.append(c);
+            if (c == '\\' && i + 1 < out.length()) {
+                normalized.append(out.charAt(++i));
+            } else if (c == '"') {
+                quoted = !quoted;
+            }
+        }
+        return normalized.toString();
     }
 
 }

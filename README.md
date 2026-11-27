@@ -108,7 +108,35 @@ The command line and the graphical search box use the same Lucene query syntax. 
 | `\|` or `\|\|` | `OR` | `lucene \| h2` |
 | `!` | `NOT` | `lucene !h2` |
 
-Text inside double quotes is left untouched, so `"rock & roll"` searches for that exact phrase. Other Lucene syntax (wildcards, fields, grouping with parentheses) is passed through as is. In the graphical interface, type the whole query in the search box; terms without an operator are combined with `AND`.
+Text inside double quotes is left untouched, so `"rock & roll"` searches for that
+phrase. Boolean words must be uppercase. A negative clause needs a positive
+clause, for example `lucene AND NOT database`.
+
+### Complex Lucene queries
+
+The GUI and API support Lucene query syntax, including:
+
+| Query | Meaning |
+|-------|---------|
+| `(lucene OR database) AND search` | Group Boolean clauses |
+| `CONTENT:"search engine"` | Match a phrase in extracted text |
+| `CONTENT:"search engine"~2` | Match terms within a proximity of two positions |
+| `FILE_NAME:report*` | Match a prefix in the file name |
+| `CONTENT:lucene~1` | Allow one character edit |
+| `CONTENT:[apple TO banana]` | Match terms in a lexicographic range |
+| `lucene^2 OR database` | Give the first term more weight |
+
+The searchable fields are `FILE_NAME` and `CONTENT`, and their names are
+case-sensitive. Unqualified terms search both fields. Lucene's standard analyzer
+tokenizes file names and text, so field searches are not exact whole-string
+comparisons. Escape Lucene special characters with `\` when needed.
+
+In the graphical interface, separate ordinary terms without operators are
+combined with `AND`; grouped expressions and ranges are kept intact. Within a
+single Lucene expression, terms without explicit operators use Lucene's default
+`OR`. In the CLI, quote the entire complex query as one argument, and preserve
+any internal double quotes according to the shell's quoting rules. Invalid
+queries report an error.
 
 ## Use as a library
 
