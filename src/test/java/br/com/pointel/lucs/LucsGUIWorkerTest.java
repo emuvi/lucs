@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Component;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -11,11 +12,17 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.text.Position;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class LucsGUIWorkerTest {
@@ -41,6 +48,43 @@ class LucsGUIWorkerTest {
             assertEquals(1, searches.get());
             assertEquals(1, helpRequests.get());
         });
+    }
+
+    @Test
+    void folderListFormatsPathsLikeSearchResultsWhileKeepingPathSelection() throws Exception {
+        Path docs = tempDir.resolve("Documentos").toAbsolutePath().normalize();
+        Path cartorio = docs.resolve("Cartório");
+        Path fazendario = docs.resolve("Fazendário");
+        String expectedPrefix = "Cartório | Documentos | " + tempDir.toAbsolutePath().normalize().getFileName();
+        assertTrue(LucsGUI.formatFolder(cartorio).startsWith(expectedPrefix));
+        assertEquals("Contrato.pdf | 2026 | Cartório",
+                LucsGUI.formatPath(cartorio.resolve("2026").resolve("Contrato.pdf"), cartorio));
+
+        Path root = cartorio.getRoot();
+        assertTrue(!LucsGUI.formatFolder(root).isEmpty());
+
+        SwingUtilities.invokeAndWait(() -> {
+            DefaultListModel<Path> model = new DefaultListModel<>();
+            model.addElement(cartorio);
+            model.addElement(fazendario);
+            JList<Path> list = LucsGUI.createFolderList(model);
+            list.setSelectedIndex(0);
+
+            Component cell = list.getCellRenderer().getListCellRendererComponent(list, cartorio, 0, true, false);
+            assertEquals(LucsGUI.formatFolder(cartorio), ((JLabel) cell).getText());
+            assertEquals(List.of(cartorio), list.getSelectedValuesList());
+            assertEquals(1, list.getNextMatch("f", 0, Position.Bias.Forward));
+            assertEquals(0, list.getNextMatch("c", 1, Position.Bias.Forward));
+        });
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void formatsWindowsFolderPathsFromLeafToDrive() {
+        assertEquals(
+                "Cartório | Documentos | OneDrive | emuvi | D:",
+                LucsGUI.formatFolder(Path.of("D:\\emuvi\\OneDrive\\Documentos\\Cartório")));
+        assertEquals("D:", LucsGUI.formatFolder(Path.of("D:\\")));
     }
 
     @Test

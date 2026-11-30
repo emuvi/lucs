@@ -2,6 +2,7 @@ package br.com.pointel.lucs;
 
 import com.formdev.flatlaf.FlatLightLaf;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -12,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import javax.swing.BorderFactory;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -26,10 +28,12 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
+import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.UIManager;
+import javax.swing.text.Position;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.concurrent.ExecutionException;
@@ -48,7 +52,7 @@ public class LucsGUI extends JFrame {
     private static final int SEARCH_PAGE_SIZE = 50;
 
     private final DefaultListModel<Path> model = new DefaultListModel<>();
-    private final JList<Path> list = new JList<>(model);
+    private final JList<Path> list = createFolderList(model);
     private final JTextField searchField = new JTextField();
     private final Set<Path> indexing = new HashSet<>();
 
@@ -78,7 +82,6 @@ public class LucsGUI extends JFrame {
         top.add(searchField, BorderLayout.CENTER);
         top.add(createSearchButtons(this::search, this::showSearchHelp), BorderLayout.EAST);
 
-        list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         list.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -114,6 +117,82 @@ public class LucsGUI extends JFrame {
         buttons.add(search);
         buttons.add(help);
         return buttons;
+    }
+
+    static JList<Path> createFolderList(DefaultListModel<Path> model) {
+        JList<Path> folderList = new JList<>(model) {
+            @Override
+            public int getNextMatch(String prefix, int startIndex, Position.Bias bias) {
+                if (prefix == null) {
+                    throw new IllegalArgumentException("Prefix cannot be null.");
+                }
+                int max = getModel().getSize();
+                if (startIndex < 0 || startIndex >= max) {
+                    throw new IllegalArgumentException("Invalid start index: " + startIndex);
+                }
+                String upperPrefix = prefix.toUpperCase();
+                int increment = bias == Position.Bias.Forward ? 1 : -1;
+                int index = startIndex;
+                do {
+                    Path element = getModel().getElementAt(index);
+                    if (element != null && formatFolder(element).toUpperCase().startsWith(upperPrefix)) {
+                        return index;
+                    }
+                    index = (index + increment + max) % max;
+                } while (index != startIndex);
+                return -1;
+            }
+        };
+        folderList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        folderList.setCellRenderer(createFolderCellRenderer());
+        return folderList;
+    }
+
+    static ListCellRenderer<? super Path> createFolderCellRenderer() {
+        return new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                Object rendered = value instanceof Path path ? formatFolder(path) : value;
+                return super.getListCellRendererComponent(list, rendered, index, isSelected, cellHasFocus);
+            }
+        };
+    }
+
+    static String formatFolder(Path folder) {
+        return formatPath(folder, null);
+    }
+
+    static String formatPath(Path path, Path searchRoot) {
+        Path normalized = path.toAbsolutePath().normalize();
+        String first = formatSegment(normalized);
+        if (first.isEmpty()) {
+            return normalized.toString();
+        }
+        StringBuilder label = new StringBuilder(first);
+        Path root = searchRoot != null ? searchRoot.toAbsolutePath().normalize() : null;
+        for (Path parent = normalized.getParent();
+                parent != null && (root == null || parent.startsWith(root));
+                parent = parent.getParent()) {
+            String segment = formatSegment(parent);
+            if (!segment.isEmpty()) {
+                label.append(" | ").append(segment);
+            }
+        }
+        return label.toString();
+    }
+
+    private static String formatSegment(Path path) {
+        Path fileName = path.getFileName();
+        if (fileName != null) {
+            return fileName.toString();
+        }
+        String text = path.toString();
+        int end = text.length();
+        while (end > 0 && (text.charAt(end - 1) == '\\' || text.charAt(end - 1) == '/')) {
+            end--;
+        }
+        return text.substring(0, end);
     }
 
     private void showSearchHelp() {
@@ -417,18 +496,8 @@ public class LucsGUI extends JFrame {
             Lucs.SearchResult result, Path searchRoot,
             List<Lucs.SearchResult> loaded, DefaultListModel<String> model) {
         loaded.add(result);
-        Path file = result.file();
-        StringBuilder label = new StringBuilder(String.format("[%.4f]: %s ",
-                result.score(), file.getFileName()));
-        Path root = searchRoot.toAbsolutePath().normalize();
-        for (Path parent = file.getParent();
-                parent != null && parent.startsWith(root);
-                parent = parent.getParent()) {
-            if (parent.getFileName() != null) {
-                label.append(" | ").append(parent.getFileName());
-            }
-        }
-        model.addElement(label.toString());
+        model.addElement(String.format("[%.4f]: %s",
+                result.score(), formatPath(result.file(), searchRoot)));
     }
 
     private static void updateSearchStatus(JLabel status, JButton loadMore, int loaded, boolean hasMore) {
