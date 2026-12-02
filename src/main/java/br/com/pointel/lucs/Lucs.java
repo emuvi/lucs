@@ -119,9 +119,10 @@ public class Lucs {
         default void onFile(String relativePath, IndexAction action) {}
 
         /**
-         * Called when one file cannot be indexed; the run continues with other files.
+         * Called when a file or directory cannot be processed; the run continues
+         * with accessible files.
          *
-         * @param relativePath file path relative to the source folder
+         * @param relativePath path relative to the source folder
          * @param error cause of the indexing failure
          */
         default void onError(String relativePath, Exception error) {}
@@ -233,8 +234,9 @@ public class Lucs {
      * Only new files and files with a changed size or modification time are
      * extracted and indexed; unchanged files are skipped and entries
      * for files that are no longer present are removed.
-     * If a file fails, the error is reported to standard error and processing
-     * continues; failures are not represented in the returned statistics.
+     * If a file or directory fails, the error is reported to standard error and
+     * processing continues; failures are not represented in the returned statistics.
+     * Existing entries under an inaccessible path are retained.
      *
      * @param folderPath folder to index
      * @return counts of created, modified, deleted, and unchanged files
@@ -291,6 +293,7 @@ public class Lucs {
 
             Map<String, DocMeta> existingDocs = loadExistingDocs(conn);
             Set<String> seenPaths = new HashSet<>();
+            Set<Path> inaccessiblePaths = new HashSet<>();
 
             int[] counts = new int[4]; // [0]=created, [1]=modified, [2]=deleted, [3]=unchanged
             int[] uncommittedWrites = new int[1];
@@ -435,6 +438,25 @@ public class Lucs {
                             pending.addLast(new PendingFile(relPath, future));
                             return FileVisitResult.CONTINUE;
                         }
+
+                        @Override
+                        public FileVisitResult visitFileFailed(Path path, IOException error) {
+                            return reportTraversalFailure(path, error);
+                        }
+
+                        @Override
+                        public FileVisitResult postVisitDirectory(Path dir, IOException error) {
+                            return error == null ? FileVisitResult.CONTINUE : reportTraversalFailure(dir, error);
+                        }
+
+                        private FileVisitResult reportTraversalFailure(Path path, IOException error) {
+                            inaccessiblePaths.add(path);
+                            String relPath = normalizedFolder.relativize(path).toString().replace('\\', '/');
+                            synchronized (lock) {
+                                reportIndexFailure(relPath.isEmpty() ? normalizedFolder.toString() : relPath, error, obs);
+                            }
+                            return FileVisitResult.CONTINUE;
+                        }
                     });
                     while (!pending.isEmpty()) {
                         awaitFile(pending.removeFirst(), obs, lock);
@@ -446,7 +468,9 @@ public class Lucs {
                 // Skipped when cancelled: unseen paths would wrongly look deleted.
                 if (!cancelled.get()) {
                     for (DocMeta doc : existingDocs.values()) {
-                        if (!seenPaths.contains(doc.filePath())) {
+                        Path indexedPath = normalizedFolder.resolve(doc.filePath()).normalize();
+                        if (!seenPaths.contains(doc.filePath())
+                                && inaccessiblePaths.stream().noneMatch(indexedPath::startsWith)) {
                             deleteStmt.setLong(1, doc.id());
                             deleteStmt.executeUpdate();
                             counts[2]++;

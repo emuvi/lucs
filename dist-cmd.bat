@@ -6,6 +6,7 @@ rem Builds a self-contained command-line Lucs distribution.
 rem Requires JDK 21+ (java, jlink, jpackage) and Maven in the PATH.
 
 set "NAME=lucs"
+set "VERSION=1.2.0"
 set "MAIN_CLASS=br.com.pointel.lucs.LucsCMD"
 set "DIST=%~dp0dist"
 set "PACKAGE=%DIST%\cmd"
@@ -23,7 +24,7 @@ echo [1/7] Cleaning previous command-line intermediates...
 for %%D in ("%INPUT%" "%RUNTIME%" "%APP%" "%PACKAGE%\installer") do if exist %%D rmdir /s /q %%D
 if exist "%PACKAGE%\modules.txt" del /q "%PACKAGE%\modules.txt"
 if exist "%PACKAGE%\%NAME%-win.zip" del /q "%PACKAGE%\%NAME%-win.zip"
-if exist "%PACKAGE%\%NAME%-1.0.msi" del /q "%PACKAGE%\%NAME%-1.0.msi"
+if exist "%PACKAGE%\%NAME%-%VERSION%.msi" del /q "%PACKAGE%\%NAME%-%VERSION%.msi"
 
 echo [2/7] Building jar and dependencies with Maven...
 call mvn -q -B package -DskipTests -Dmaven.javadoc.skip=true
@@ -46,7 +47,7 @@ jlink --add-modules %MODULES% --output "%RUNTIME%" --strip-debug --no-header-fil
 if errorlevel 1 (echo ERROR: jlink failed.& exit /b 1)
 
 echo [6/7] Creating command-line application image...
-jpackage --type app-image --name %NAME% --input "%INPUT%" --main-jar lucs.jar --main-class %MAIN_CLASS% --runtime-image "%RUNTIME%" --dest "%APP%" --win-console --icon "%~dp0design\lucs.ico"
+jpackage --type app-image --name %NAME% --app-version %VERSION% --input "%INPUT%" --main-jar lucs.jar --main-class %MAIN_CLASS% --runtime-image "%RUNTIME%" --dest "%APP%" --win-console --icon "%~dp0design\lucs.ico"
 if errorlevel 1 (echo ERROR: jpackage failed.& exit /b 1)
 
 powershell -NoProfile -Command "Compress-Archive -Path '%APP%\%NAME%' -DestinationPath '%PACKAGE%\%NAME%-win.zip' -Force"
@@ -57,12 +58,12 @@ rem jpackage on JDK 21 requires WiX 3.x (candle/light).
 where candle >nul 2>&1
 if errorlevel 1 if exist "%ProgramFiles(x86)%\WiX Toolset v3.14\bin\candle.exe" set "PATH=%ProgramFiles(x86)%\WiX Toolset v3.14\bin;%PATH%"
 where candle >nul 2>&1 || (echo ERROR: WiX 3.x not found.& exit /b 1)
-jpackage --type msi --name %NAME% --app-version 1.0 --app-image "%APP%\%NAME%" --dest "%PACKAGE%" --icon "%~dp0design\lucs.ico" --win-menu --win-dir-chooser --win-per-user-install --vendor pointel --install-dir pointel --win-upgrade-uuid 5b0c3f0e-8f6a-4c1d-9a57-3e2d7c1a4b90 --temp "%PACKAGE%\installer"
+jpackage --type msi --name %NAME% --app-version %VERSION% --app-image "%APP%\%NAME%" --dest "%PACKAGE%" --icon "%~dp0design\lucs.ico" --win-menu --win-dir-chooser --win-per-user-install --vendor pointel --install-dir pointel --win-upgrade-uuid 5b0c3f0e-8f6a-4c1d-9a57-3e2d7c1a4b90 --temp "%PACKAGE%\installer"
 if errorlevel 1 (echo ERROR: MSI creation failed.& exit /b 1)
 
 echo.
 echo Command-line distribution created:
 echo   Application: %APP%\%NAME%\%NAME%.exe
 echo   Archive:     %PACKAGE%\%NAME%-win.zip
-echo   Installer:   %PACKAGE%\%NAME%-1.0.msi
+echo   Installer:   %PACKAGE%\%NAME%-%VERSION%.msi
 endlocal

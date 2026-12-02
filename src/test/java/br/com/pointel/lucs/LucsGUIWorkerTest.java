@@ -1,10 +1,14 @@
 package br.com.pointel.lucs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -19,6 +23,7 @@ import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.JTextArea;
 import javax.swing.text.Position;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -142,6 +147,76 @@ class LucsGUIWorkerTest {
         }
         assertThrows(ExecutionException.class, () -> failed.get(60, TimeUnit.SECONDS));
         assertEquals(1, successful.get(60, TimeUnit.SECONDS).created());
+    }
+
+    @Test
+    void indexMonitorClosesOnlyAfterErrorFreeCompletion() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        IndexMonitor[] monitors = new IndexMonitor[4];
+        SwingUtilities.invokeAndWait(() -> {
+            for (int i = 0; i < monitors.length; i++) {
+                monitors[i] = new IndexMonitor(null, tempDir);
+                for (var listener : monitors[i].getWindowListeners()) monitors[i].removeWindowListener(listener);
+                for (var listener : monitors[i].getComponentListeners()) monitors[i].removeComponentListener(listener);
+            }
+        });
+        try {
+            JButton errorsButton = findButton(monitors[1], "View errors");
+            assertFalse(errorsButton.isVisible());
+
+            Exception cause = new IllegalArgumentException("root cause");
+            cause.addSuppressed(new IllegalStateException("suppressed detail"));
+            monitors[1].onError("bad.txt", new Exception("outer error", cause));
+            monitors[1].onError("another.txt", new Exception("second error"));
+            monitors[0].onFinish(new Lucs.IndexStats(0, 0, 0, 0));
+            monitors[1].onFinish(new Lucs.IndexStats(0, 0, 0, 0));
+            monitors[0].ended(true);
+            monitors[1].ended(true);
+            monitors[2].onError(tempDir.toString(), new Exception("fatal error"));
+            monitors[2].ended(false);
+            SwingUtilities.invokeAndWait(() -> findButton(monitors[3], "Stop").doClick());
+            monitors[3].onCancel(new Lucs.IndexStats(0, 0, 0, 0));
+            monitors[3].ended(true);
+            SwingUtilities.invokeAndWait(() -> {
+                assertFalse(monitors[0].isDisplayable());
+                assertTrue(monitors[1].isDisplayable());
+                assertTrue(monitors[2].isDisplayable());
+                assertTrue(monitors[3].isDisplayable());
+                assertTrue(errorsButton.isVisible());
+            });
+            var field = IndexMonitor.class.getDeclaredField("errors");
+            field.setAccessible(true);
+            String[] textHolder = new String[1];
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    textHolder[0] = ((JTextArea) field.get(monitors[1])).getText();
+                } catch (IllegalAccessException ex) {
+                    throw new AssertionError(ex);
+                }
+            });
+            String text = textHolder[0];
+            assertTrue(text.contains("bad.txt"));
+            assertTrue(text.contains("outer error"));
+            assertTrue(text.contains("Caused by: java.lang.IllegalArgumentException: root cause"));
+            assertTrue(text.contains("Suppressed: java.lang.IllegalStateException: suppressed detail"));
+            assertTrue(text.contains("another.txt"));
+            assertTrue(text.contains("second error"));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                for (IndexMonitor monitor : monitors) monitor.dispose();
+            });
+        }
+    }
+
+    private static JButton findButton(Container container, String text) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JButton button && text.equals(button.getText())) return button;
+            if (component instanceof Container child) {
+                JButton result = findButton(child, text);
+                if (result != null) return result;
+            }
+        }
+        return null;
     }
 
     private SwingWorker<Lucs.IndexStats, Void> indexWorker(

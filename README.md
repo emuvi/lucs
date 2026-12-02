@@ -41,8 +41,8 @@ and its dependencies and includes only the Java runtime modules they require.
 
 The outputs are kept separate:
 
-- `dist/cmd/lucs-cmd-win.zip` and `dist/cmd/lucs-cmd-1.0.msi`
-- `dist/gui/lucs-gui-win.zip` and `dist/gui/lucs-gui-1.0.msi`
+- `dist/cmd/lucs-win.zip` and `dist/cmd/lucs-1.2.0.msi`
+- `dist/gui/Lucs-GUI-win.zip` and `dist/gui/Lucs-GUI-1.2.0.msi`
 
 The graphical interface saves and restores the positions and sizes of its windows,
 including dialogs and the folder chooser, in `config.ini` in the application's
@@ -53,6 +53,9 @@ first and load further results in batches of 50.
 Select multiple folders in the list with Ctrl or Shift, then use `#` to index
 them or Search to search them concurrently. Each indexing operation has its own
 monitor, and each searched folder has its own results window and pagination.
+The indexing monitor closes automatically after a successful run. If errors occur,
+indexing continues where possible and the monitor stays open; use `View errors`
+to inspect the complete error traces. A stopped run also stays open.
 Folders without an index are reported while indexed folders are still searched.
 Use the `?` button beside Search for indexing guidance and detailed query syntax
 and examples.
@@ -93,8 +96,9 @@ modification time changed, removes entries for deleted files, and skips unchange
 files without reading or reindexing them. Changes preserving both size and
 modification time are not detected. If either attribute changes during
 extraction, it is reported as an error and can be retried on the next run.
-If an individual file cannot
-be indexed, its error is printed and indexing continues with the remaining files.
+If an individual file or directory cannot be read, its error is printed and
+indexing continues with accessible files. Existing entries under inaccessible
+paths are retained for a later run.
 The command reports counts for each successfully processed category.
 
 HTML (`.htm` and `.html`) is indexed as text, without markup, scripts, or styles;

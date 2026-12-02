@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermission;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -808,6 +809,7 @@ class LucsIntegrationTest {
                 public void onError(String relativePath, Exception error) {
                     failedFiles.add(relativePath);
                 }
+
             });
 
             assertEquals(1, stats.created());
@@ -816,6 +818,34 @@ class LucsIntegrationTest {
             assertTrue(errorBuffer.toString(StandardCharsets.UTF_8).contains("Failed to index broken.pdf"));
         } finally {
             System.setErr(originalErr);
+        }
+    }
+
+    @Test
+    void shouldContinueAfterAnUnreadableDirectoryAndRetainItsIndexedEntries() throws Exception {
+        assumeTrue(Files.getFileStore(tempDir).supportsFileAttributeView("posix"));
+        Path inaccessible = Files.createDirectory(tempDir.resolve("inaccessible"));
+        Files.writeString(inaccessible.resolve("old.txt"), "retainedkeyword");
+        Lucs.indexFolder(tempDir);
+        Files.writeString(tempDir.resolve("valid.txt"), "newkeyword");
+        Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(inaccessible);
+        List<String> errors = new CopyOnWriteArrayList<>();
+        try {
+            Files.setPosixFilePermissions(inaccessible, Set.of());
+            assumeTrue(!Files.isReadable(inaccessible), "Current user can still read the directory");
+            Lucs.IndexStats stats = Lucs.indexFolder(tempDir, new Lucs.IndexObserver() {
+                @Override
+                public void onError(String relativePath, Exception error) {
+                    errors.add(relativePath);
+                }
+            });
+            assertEquals(1, stats.created());
+            assertEquals(0, stats.deleted());
+            assertEquals(List.of("inaccessible"), errors);
+            assertEquals(1, Lucs.searchFolder(tempDir, "newkeyword").size());
+            assertEquals(1, Lucs.searchFolder(tempDir, "retainedkeyword").size());
+        } finally {
+            Files.setPosixFilePermissions(inaccessible, permissions);
         }
     }
 

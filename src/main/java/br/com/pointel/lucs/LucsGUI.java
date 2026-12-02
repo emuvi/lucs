@@ -368,17 +368,16 @@ public class LucsGUI extends JFrame {
             @Override
             protected void done() {
                 indexing.remove(folder);
-                monitor.ended();
                 try {
                     get();
+                    monitor.ended(true);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
-                    JOptionPane.showMessageDialog(LucsGUI.this, "Indexing interrupted: " + folder,
-                            "Error", JOptionPane.ERROR_MESSAGE);
+                    monitor.onError(folder.toString(), ex);
+                    monitor.ended(false);
                 } catch (ExecutionException ex) {
-                    JOptionPane.showMessageDialog(LucsGUI.this,
-                            "Indexing failed for " + folder + ": " + ex.getCause(),
-                            "Error", JOptionPane.ERROR_MESSAGE);
+                    monitor.onError(folder.toString(), ex);
+                    monitor.ended(false);
                 }
             }
         });
