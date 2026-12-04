@@ -48,7 +48,10 @@ The graphical interface saves and restores the positions and sizes of its window
 including dialogs and the folder chooser, in `config.ini` in the application's
 working directory. The main window, search results, and indexing monitor are
 independent maximizable windows. Search results show the highest-ranked matches
-first and load further results in batches of 50.
+first and load further results in batches of 50. Double-clicking a search result
+with the left mouse button opens the document in the default application;
+double-clicking with the right mouse button opens its folder in the system file
+manager with the file selected.
 
 Select multiple folders in the list with Ctrl or Shift, then use `#` to index
 them or Search to search them concurrently. Each indexing operation has its own

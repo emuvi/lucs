@@ -6,12 +6,19 @@ import java.awt.Component;
 import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
@@ -36,7 +43,6 @@ import javax.swing.UIManager;
 import javax.swing.text.Position;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.util.concurrent.ExecutionException;
 
 /**
  * Swing graphical interface for managing indexed folders and searching their
@@ -211,7 +217,7 @@ public class LucsGUI extends JFrame {
 
                 SEARCHING
 
-                Select one or more indexed folders and enter a query. Use # to create or update an index first. Search uses the most recently indexed file names and extracted text; reindex to pick up changes. Results are ordered by Lucene's BM25 relevance score; use Load more to see further results.
+                Select one or more indexed folders and enter a query. Use # to create or update an index first. Search uses the most recently indexed file names and extracted text; reindex to pick up changes. Results are ordered by Lucene's BM25 relevance score; use Load more to see further results. Double-click a result with the left mouse button to open the document in the default application, or double-click with the right mouse button to open its folder in the system file manager with the file selected.
 
                 BASIC TERMS AND PHRASES
 
@@ -454,18 +460,12 @@ public class LucsGUI extends JFrame {
         for (int i = 0; i < firstPageSize; i++) {
             addResult(firstPage.get(i), folder, loaded, resultModel);
         }
-        JList<String> view = new JList<>(resultModel);
-        view.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    int index = view.locationToIndex(e.getPoint());
-                    if (index >= 0 && view.getCellBounds(index, index).contains(e.getPoint())) {
-                        openPath(loaded.get(index).file());
-                    }
-                }
-            }
-        });
+        JFrame resultsWindow = new JFrame("Search: " + query + (multipleFolders ? " - " + folder : ""));
+        JList<String> view = createResultList(
+                resultModel,
+                loaded,
+                path -> openPath(resultsWindow, path),
+                path -> openFileLocation(resultsWindow, path));
 
         JLabel status = new JLabel();
         JButton loadMore = new JButton();
@@ -483,12 +483,58 @@ public class LucsGUI extends JFrame {
                 WindowConfig.PADDING, WindowConfig.PADDING, WindowConfig.PADDING, WindowConfig.PADDING));
         content.setPreferredSize(new Dimension(700, 340));
 
-        JFrame resultsWindow = new JFrame("Search: " + query + (multipleFolders ? " - " + folder : ""));
         resultsWindow.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         resultsWindow.setContentPane(content);
         resultsWindow.pack();
         WindowConfig.track(resultsWindow, "results");
         resultsWindow.setVisible(true);
+    }
+
+    static JList<String> createResultList(
+            DefaultListModel<String> resultModel,
+            List<Lucs.SearchResult> loaded,
+            Consumer<Path> openAction,
+            Consumer<Path> openLocationAction) {
+        JList<String> view = new JList<>(resultModel);
+        view.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isRightMouseButton(e)) {
+                    int index = resultIndexAt(view, loaded.size(), e.getPoint());
+                    if (index >= 0) {
+                        view.setSelectedIndex(index);
+                    }
+                }
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() != 2) {
+                    return;
+                }
+                int index = resultIndexAt(view, loaded.size(), e.getPoint());
+                if (index < 0) {
+                    return;
+                }
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    view.setSelectedIndex(index);
+                    openAction.accept(loaded.get(index).file());
+                } else if (SwingUtilities.isRightMouseButton(e)) {
+                    view.setSelectedIndex(index);
+                    openLocationAction.accept(loaded.get(index).file());
+                }
+            }
+        });
+        return view;
+    }
+
+    private static int resultIndexAt(JList<?> view, int itemCount, Point point) {
+        int index = view.locationToIndex(point);
+        if (index < 0 || index >= itemCount) {
+            return -1;
+        }
+        Rectangle bounds = view.getCellBounds(index, index);
+        return bounds != null && bounds.contains(point) ? index : -1;
     }
 
     private static void addResult(
@@ -542,18 +588,126 @@ public class LucsGUI extends JFrame {
     }
 
     private void openPath(Path path) {
-        try {
-            if (!Desktop.isDesktopSupported()) {
-                throw new IOException("Opening files is not supported on this system.");
+        openPath(this, path);
+    }
+
+    private static void openPath(Component parent, Path path) {
+        Thread.ofVirtual().name("lucs-open-path").start(() -> {
+            try {
+                Path normalized = path.toAbsolutePath().normalize();
+                if (!Files.exists(normalized)) {
+                    throw new IOException("File does not exist.");
+                }
+                if (!Desktop.isDesktopSupported()) {
+                    throw new IOException("Opening files is not supported on this system.");
+                }
+                Desktop desktop = Desktop.getDesktop();
+                if (!desktop.isSupported(Desktop.Action.OPEN)) {
+                    throw new IOException("Opening files is not supported on this system.");
+                }
+                desktop.open(normalized.toFile());
+            } catch (IOException | IllegalArgumentException | UnsupportedOperationException | SecurityException ex) {
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
+                        parent, "Could not open " + path + ": " + ex.getMessage(),
+                        "Error", JOptionPane.ERROR_MESSAGE));
             }
+        });
+    }
+
+    private static void openFileLocation(Component parent, Path path) {
+        Thread.ofVirtual().name("lucs-open-location").start(() -> {
+            try {
+                revealFileInExplorer(path);
+            } catch (IOException | IllegalArgumentException | UnsupportedOperationException | SecurityException ex) {
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
+                        parent, "Could not open folder for " + path + ": " + ex.getMessage(),
+                        "Error", JOptionPane.ERROR_MESSAGE));
+            }
+        });
+    }
+
+    static void revealFileInExplorer(Path path) throws IOException {
+        Path normalized = path.toAbsolutePath().normalize();
+        if (!Files.exists(normalized)) {
+            throw new IOException("File does not exist.");
+        }
+        if (Desktop.isDesktopSupported()) {
             Desktop desktop = Desktop.getDesktop();
-            if (!desktop.isSupported(Desktop.Action.OPEN)) {
-                throw new IOException("Opening files is not supported on this system.");
+            if (desktop.isSupported(Desktop.Action.BROWSE_FILE_DIR)) {
+                desktop.browseFileDirectory(normalized.toFile());
+                return;
             }
-            desktop.open(path.toFile());
-        } catch (IOException | UnsupportedOperationException | SecurityException ex) {
-            JOptionPane.showMessageDialog(this, "Could not open " + path + ": " + ex.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
+        String osName = System.getProperty("os.name", "");
+        List<String> command = buildSelectFileCommand(normalized, osName);
+        if (!command.isEmpty()) {
+            if (isLinuxOrUnix(osName)) {
+                if (runSelectCommandWithCheck(command)) {
+                    return;
+                }
+            } else {
+                new ProcessBuilder(command).start();
+                return;
+            }
+        }
+        Path parentDir = normalized.getParent();
+        if (parentDir != null && Desktop.isDesktopSupported()) {
+            Desktop desktop = Desktop.getDesktop();
+            if (desktop.isSupported(Desktop.Action.OPEN)) {
+                desktop.open(parentDir.toFile());
+                return;
+            }
+        }
+        throw new IOException("Opening file location is not supported on this system.");
+    }
+
+    static List<String> buildSelectFileCommand(Path file, String osName) {
+        Path normalized = file.toAbsolutePath().normalize();
+        String os = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
+        if (os.contains("win")) {
+            String target = normalized.toString();
+            String quotedTarget = target.indexOf('"') < 0 ? "\"" + target + "\"" : target;
+            return List.of("explorer.exe", "/select,", quotedTarget);
+        }
+        if (os.contains("mac") || os.contains("darwin")) {
+            return List.of("open", "-R", normalized.toString());
+        }
+        if (isLinuxOrUnix(os)) {
+            String fileUri = normalized.toUri().toString().replace(",", "%2C");
+            return List.of(
+                    "dbus-send",
+                    "--session",
+                    "--print-reply",
+                    "--dest=org.freedesktop.FileManager1",
+                    "--type=method_call",
+                    "/org/freedesktop/FileManager1",
+                    "org.freedesktop.FileManager1.ShowItems",
+                    "array:string:" + fileUri,
+                    "string:");
+        }
+        return List.of();
+    }
+
+    private static boolean isLinuxOrUnix(String osName) {
+        String os = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
+        return os.contains("nux") || os.contains("nix") || os.contains("aix") || os.contains("bsd");
+    }
+
+    private static boolean runSelectCommandWithCheck(List<String> command) {
+        try {
+            Process process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                return true;
+            }
+            return process.exitValue() == 0;
+        } catch (IOException ex) {
+            return false;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

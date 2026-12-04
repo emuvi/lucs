@@ -9,8 +9,13 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
+import java.awt.event.InputEvent;
+import java.awt.event.MouseEvent;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -90,6 +95,109 @@ class LucsGUIWorkerTest {
                 "Cartório | Documentos | OneDrive | emuvi | D:",
                 LucsGUI.formatFolder(Path.of("D:\\emuvi\\OneDrive\\Documentos\\Cartório")));
         assertEquals("D:", LucsGUI.formatFolder(Path.of("D:\\")));
+    }
+
+    @Test
+    void resultListOpensDocumentOnLeftDoubleClickAndSelectsFolderOnRightDoubleClick() throws Exception {
+        Path firstFile = tempDir.resolve("first.pdf").toAbsolutePath().normalize();
+        Path secondFile = tempDir.resolve("sub").resolve("second.docx").toAbsolutePath().normalize();
+        List<Lucs.SearchResult> loaded = List.of(
+                new Lucs.SearchResult(firstFile, "first.pdf", 2.5f),
+                new Lucs.SearchResult(secondFile, "sub/second.docx", 1.2f));
+        List<Path> opened = new ArrayList<>();
+        List<Path> revealed = new ArrayList<>();
+
+        SwingUtilities.invokeAndWait(() -> {
+            DefaultListModel<String> model = new DefaultListModel<>();
+            model.addElement("[2.5000]: first.pdf");
+            model.addElement("[1.2000]: second.docx | sub");
+            JList<String> list = LucsGUI.createResultList(model, loaded, opened::add, revealed::add);
+            list.setSize(400, 300);
+
+            Rectangle firstBounds = list.getCellBounds(0, 0);
+            Rectangle secondBounds = list.getCellBounds(1, 1);
+            int firstX = firstBounds.x + 10;
+            int firstY = firstBounds.y + firstBounds.height / 2;
+            int secondX = secondBounds.x + 10;
+            int secondY = secondBounds.y + secondBounds.height / 2;
+
+            dispatchMouseClick(list, firstX, firstY, 1, MouseEvent.BUTTON1, InputEvent.BUTTON1_DOWN_MASK);
+            assertTrue(opened.isEmpty());
+            assertTrue(revealed.isEmpty());
+
+            dispatchMousePressAndClick(list, secondX, secondY, 1, MouseEvent.BUTTON3, InputEvent.BUTTON3_DOWN_MASK);
+            assertEquals(1, list.getSelectedIndex());
+            assertTrue(opened.isEmpty());
+            assertTrue(revealed.isEmpty());
+
+            dispatchMouseClick(list, firstX, firstY, 2, MouseEvent.BUTTON2, InputEvent.BUTTON2_DOWN_MASK);
+            assertTrue(opened.isEmpty());
+            assertTrue(revealed.isEmpty());
+
+            dispatchMouseClick(list, firstX, firstY, 2, MouseEvent.BUTTON1, InputEvent.BUTTON1_DOWN_MASK);
+            assertEquals(0, list.getSelectedIndex());
+            assertEquals(List.of(firstFile), opened);
+            assertTrue(revealed.isEmpty());
+
+            dispatchMousePressAndClick(list, secondX, secondY, 2, MouseEvent.BUTTON3, InputEvent.BUTTON3_DOWN_MASK);
+            assertEquals(1, list.getSelectedIndex());
+            assertEquals(List.of(firstFile), opened);
+            assertEquals(List.of(secondFile), revealed);
+
+            int belowLastCellY = secondBounds.y + secondBounds.height + 40;
+            dispatchMouseClick(list, firstX, belowLastCellY, 2, MouseEvent.BUTTON1, InputEvent.BUTTON1_DOWN_MASK);
+            dispatchMousePressAndClick(list, firstX, belowLastCellY, 2, MouseEvent.BUTTON3, InputEvent.BUTTON3_DOWN_MASK);
+            assertEquals(List.of(firstFile), opened);
+            assertEquals(List.of(secondFile), revealed);
+        });
+    }
+
+    @Test
+    void buildsFileSelectionCommandForEachOperatingSystem() {
+        Path file = tempDir.resolve("Pasta Com Espaços").resolve("Contrato, 2026.pdf").toAbsolutePath().normalize();
+
+        assertEquals(
+                List.of("explorer.exe", "/select,", "\"" + file + "\""),
+                LucsGUI.buildSelectFileCommand(file, "Windows 11"));
+        assertEquals(
+                List.of("open", "-R", file.toString()),
+                LucsGUI.buildSelectFileCommand(file, "Mac OS X"));
+
+        List<String> linuxCmd = LucsGUI.buildSelectFileCommand(file, "Linux");
+        assertEquals("dbus-send", linuxCmd.get(0));
+        assertEquals("org.freedesktop.FileManager1.ShowItems", linuxCmd.get(6));
+        assertEquals("array:string:" + file.toUri().toString().replace(",", "%2C"), linuxCmd.get(7));
+        assertEquals("string:", linuxCmd.get(8));
+
+        assertEquals(List.of(), LucsGUI.buildSelectFileCommand(file, "UnknownOS"));
+        assertEquals(List.of(), LucsGUI.buildSelectFileCommand(file, null));
+    }
+
+    @Test
+    void revealFileInExplorerFailsCleanlyForMissingFile() {
+        Path missing = tempDir.resolve("missing.pdf");
+        assertThrows(IOException.class, () -> LucsGUI.revealFileInExplorer(missing));
+    }
+
+    private static void dispatchMouseClick(
+            Component target, int x, int y, int clickCount, int button, int modifiersEx) {
+        target.dispatchEvent(new MouseEvent(
+                target, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+                modifiersEx, x, y, clickCount, false, button));
+    }
+
+    private static void dispatchMousePressAndClick(
+            Component target, int x, int y, int clickCount, int button, int modifiersEx) {
+        long now = System.currentTimeMillis();
+        target.dispatchEvent(new MouseEvent(
+                target, MouseEvent.MOUSE_PRESSED, now,
+                modifiersEx, x, y, clickCount, false, button));
+        target.dispatchEvent(new MouseEvent(
+                target, MouseEvent.MOUSE_RELEASED, now,
+                0, x, y, clickCount, false, button));
+        target.dispatchEvent(new MouseEvent(
+                target, MouseEvent.MOUSE_CLICKED, now,
+                0, x, y, clickCount, false, button));
     }
 
     @Test
