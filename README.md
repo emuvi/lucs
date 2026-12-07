@@ -61,7 +61,7 @@ indexing continues where possible and the monitor stays open; use `View errors`
 to inspect the complete error traces. A stopped run also stays open.
 Folders without an index are reported while indexed folders are still searched.
 Use the `?` button beside Search for indexing guidance and detailed query syntax
-and examples.
+and examples. Use `!` to open Pointel's suggestions page in the default browser.
 
 ## API documentation
 

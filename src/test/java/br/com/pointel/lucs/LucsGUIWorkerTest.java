@@ -41,22 +41,34 @@ class LucsGUIWorkerTest {
     Path tempDir;
 
     @Test
-    void searchHelpButtonIsAdjacentAndRunsItsOwnAction() throws Exception {
+    void searchHelpAndSuggestionsButtonsAreOrderedAndRunSeparateActions() throws Exception {
         AtomicInteger searches = new AtomicInteger();
         AtomicInteger helpRequests = new AtomicInteger();
+        AtomicInteger suggestions = new AtomicInteger();
 
         SwingUtilities.invokeAndWait(() -> {
-            JPanel buttons = LucsGUI.createSearchButtons(searches::incrementAndGet, helpRequests::incrementAndGet);
-            assertEquals(2, buttons.getComponentCount());
+            JPanel buttons = LucsGUI.createSearchButtons(
+                    searches::incrementAndGet, helpRequests::incrementAndGet, suggestions::incrementAndGet);
+            assertEquals(3, buttons.getComponentCount());
             JButton search = (JButton) buttons.getComponent(0);
             JButton help = (JButton) buttons.getComponent(1);
+            JButton suggestionsButton = (JButton) buttons.getComponent(2);
+            assertEquals("?", help.getText());
+            assertEquals("!", suggestionsButton.getText());
+            assertEquals("Send a suggestion",
+                    suggestionsButton.getAccessibleContext().getAccessibleName());
             assertEquals("Indexing and search help", help.getAccessibleContext().getAccessibleName());
             help.doClick();
             assertEquals(0, searches.get());
             assertEquals(1, helpRequests.get());
+            suggestionsButton.doClick();
+            assertEquals(0, searches.get());
+            assertEquals(1, helpRequests.get());
+            assertEquals(1, suggestions.get());
             search.doClick();
             assertEquals(1, searches.get());
             assertEquals(1, helpRequests.get());
+            assertEquals(1, suggestions.get());
         });
     }
 

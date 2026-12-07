@@ -9,6 +9,7 @@ import java.awt.FlowLayout;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -56,6 +57,7 @@ public class LucsGUI extends JFrame {
 
     private static final String PATHS_FILE = "paths.ini";
     private static final int SEARCH_PAGE_SIZE = 50;
+    private static final URI SUGGESTIONS_URI = URI.create("https://www.pointel.com.br/sugestoes.htm");
 
     private final DefaultListModel<Path> model = new DefaultListModel<>();
     private final JList<Path> list = createFolderList(model);
@@ -86,7 +88,8 @@ public class LucsGUI extends JFrame {
         leftButtons.add(index);
         top.add(leftButtons, BorderLayout.WEST);
         top.add(searchField, BorderLayout.CENTER);
-        top.add(createSearchButtons(this::search, this::showSearchHelp), BorderLayout.EAST);
+        top.add(createSearchButtons(
+                this::search, this::showSearchHelp, () -> openWebsite(this, SUGGESTIONS_URI)), BorderLayout.EAST);
 
         list.addMouseListener(new MouseAdapter() {
             @Override
@@ -112,17 +115,41 @@ public class LucsGUI extends JFrame {
         loadPaths();
     }
 
-    static JPanel createSearchButtons(Runnable searchAction, Runnable helpAction) {
+    static JPanel createSearchButtons(Runnable searchAction, Runnable helpAction, Runnable suggestionsAction) {
         JButton search = new JButton("Search");
         search.addActionListener(e -> searchAction.run());
         JButton help = new JButton("?");
         help.setToolTipText("Indexing and search help");
         help.getAccessibleContext().setAccessibleName("Indexing and search help");
         help.addActionListener(e -> helpAction.run());
+        JButton suggestions = new JButton("!");
+        suggestions.setToolTipText("Send a suggestion");
+        suggestions.getAccessibleContext().setAccessibleName("Send a suggestion");
+        suggestions.addActionListener(e -> suggestionsAction.run());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, WindowConfig.GAP, 0));
         buttons.add(search);
         buttons.add(help);
+        buttons.add(suggestions);
         return buttons;
+    }
+
+    private static void openWebsite(Component parent, URI uri) {
+        Thread.ofVirtual().name("lucs-open-website").start(() -> {
+            try {
+                if (!Desktop.isDesktopSupported()) {
+                    throw new IOException("Opening websites is not supported on this system.");
+                }
+                Desktop desktop = Desktop.getDesktop();
+                if (!desktop.isSupported(Desktop.Action.BROWSE)) {
+                    throw new IOException("Opening websites is not supported on this system.");
+                }
+                desktop.browse(uri);
+            } catch (IOException | IllegalArgumentException | UnsupportedOperationException | SecurityException ex) {
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
+                        parent, "Could not open " + uri + ": " + ex.getMessage(),
+                        "Error", JOptionPane.ERROR_MESSAGE));
+            }
+        });
     }
 
     static JList<Path> createFolderList(DefaultListModel<Path> model) {
