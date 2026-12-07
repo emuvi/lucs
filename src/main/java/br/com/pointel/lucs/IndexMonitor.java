@@ -176,28 +176,17 @@ public class IndexMonitor extends JFrame implements Lucs.IndexObserver {
         });
     }
 
-    /**
-     * Closes a successful monitor with no errors, or leaves it open for review.
-     * Cancellation and fatal errors leave the monitor open.
-     *
-     * @param completed whether the worker completed without a fatal error
-     */
-    public void ended(boolean completed) {
+    /** Closes the monitor after the indexing worker ends, regardless of its outcome. */
+    public void ended() {
         SwingUtilities.invokeLater(() -> {
-            if (!isDisplayable()) return;
-            bar.setIndeterminate(false);
-            stop.setEnabled(false);
-            close.setEnabled(true);
-            if (completed && !cancelRequested && errors.getDocument().getLength() == 0) {
+            if (isDisplayable()) {
                 dispose();
             }
         });
     }
 
-    /**
-     * Enables closing after a worker ends without automatically closing the monitor.
-     */
-    public void ended() {
-        ended(false);
+    /** Compatibility overload; the indexing result no longer affects closure. */
+    public void ended(boolean completed) {
+        ended();
     }
 }

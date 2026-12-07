@@ -376,14 +376,14 @@ public class LucsGUI extends JFrame {
                 indexing.remove(folder);
                 try {
                     get();
-                    monitor.ended(true);
+                    monitor.ended();
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     monitor.onError(folder.toString(), ex);
-                    monitor.ended(false);
+                    monitor.ended();
                 } catch (ExecutionException ex) {
                     monitor.onError(folder.toString(), ex);
-                    monitor.ended(false);
+                    monitor.ended();
                 }
             }
         });

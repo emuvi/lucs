@@ -258,7 +258,7 @@ class LucsGUIWorkerTest {
     }
 
     @Test
-    void indexMonitorClosesOnlyAfterErrorFreeCompletion() throws Exception {
+    void indexMonitorClosesWhenIndexingEndsRegardlessOfOutcome() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         IndexMonitor[] monitors = new IndexMonitor[4];
         SwingUtilities.invokeAndWait(() -> {
@@ -279,17 +279,17 @@ class LucsGUIWorkerTest {
             monitors[0].onFinish(new Lucs.IndexStats(0, 0, 0, 0));
             monitors[1].onFinish(new Lucs.IndexStats(0, 0, 0, 0));
             monitors[0].ended(true);
-            monitors[1].ended(true);
+            monitors[1].ended();
             monitors[2].onError(tempDir.toString(), new Exception("fatal error"));
             monitors[2].ended(false);
             SwingUtilities.invokeAndWait(() -> findButton(monitors[3], "Stop").doClick());
             monitors[3].onCancel(new Lucs.IndexStats(0, 0, 0, 0));
-            monitors[3].ended(true);
+            monitors[3].ended();
             SwingUtilities.invokeAndWait(() -> {
                 assertFalse(monitors[0].isDisplayable());
-                assertTrue(monitors[1].isDisplayable());
-                assertTrue(monitors[2].isDisplayable());
-                assertTrue(monitors[3].isDisplayable());
+                assertFalse(monitors[1].isDisplayable());
+                assertFalse(monitors[2].isDisplayable());
+                assertFalse(monitors[3].isDisplayable());
                 assertTrue(errorsButton.isVisible());
             });
             var field = IndexMonitor.class.getDeclaredField("errors");

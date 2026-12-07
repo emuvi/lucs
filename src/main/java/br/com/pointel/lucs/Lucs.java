@@ -1,11 +1,18 @@
 package br.com.pointel.lucs;
 
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributeView;
 import java.nio.file.attribute.FileTime;
@@ -15,6 +22,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,6 +63,12 @@ public class Lucs {
 
     /** On-disk filename H2 2.x creates for the database named {@value #DB_NAME}. */
     public static final String DB_FILE_NAME = DB_NAME + ".mv.db";
+
+    /** Prefix for timestamped logs of indexing runs inside {@link #INDEX_DIR_NAME}. */
+    public static final String INDEX_LOG_PREFIX = "indexing-";
+
+    private static final DateTimeFormatter INDEX_LOG_FILENAME_TIMESTAMP =
+            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").withZone(ZoneOffset.UTC);
 
     private static final MemoryGate MEMORY_GATE = new MemoryGate((long) (Runtime.getRuntime().maxMemory() * 0.5));
 
@@ -267,7 +283,6 @@ public class Lucs {
     }
 
     static IndexStats indexFolder(Path folderPath, IndexObserver observer, TextExtractor extractor) throws Exception {
-        final IndexObserver obs = observer != null ? observer : new IndexObserver() {};
         if (folderPath == null || !Files.exists(folderPath) || !Files.isDirectory(folderPath)) {
             throw new IllegalArgumentException("The specified path is not a valid folder: " + folderPath);
         }
@@ -286,6 +301,18 @@ public class Lucs {
             }
         }
 
+        try (IndexRunLog runLog = new IndexRunLog(indexDir, observer)) {
+            try {
+                return indexPreparedFolder(normalizedFolder, runLog, extractor);
+            } catch (Exception | Error error) {
+                runLog.onFatal(error);
+                throw error;
+            }
+        }
+    }
+
+    private static IndexStats indexPreparedFolder(
+            Path normalizedFolder, IndexObserver obs, TextExtractor extractor) throws Exception {
         obs.onStart(normalizedFolder);
         try (Connection conn = DriverManager.getConnection(getJdbcUrl(normalizedFolder))) {
             initDatabase(conn);
@@ -501,6 +528,90 @@ public class Lucs {
                 obs.onFinish(stats);
             }
             return stats;
+        }
+    }
+
+    private static final class IndexRunLog implements IndexObserver, AutoCloseable {
+
+        private final IndexObserver delegate;
+        private final BufferedWriter writer;
+
+        IndexRunLog(Path indexDir, IndexObserver delegate) throws IOException {
+            this.delegate = delegate != null ? delegate : new IndexObserver() {};
+            String timestamp = INDEX_LOG_FILENAME_TIMESTAMP.format(Instant.now());
+            Path logFile = indexDir.resolve(INDEX_LOG_PREFIX + timestamp + ".log");
+            int suffix = 1;
+            BufferedWriter logWriter;
+            while (true) {
+                try {
+                    logWriter = Files.newBufferedWriter(
+                            logFile, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+                    break;
+                } catch (FileAlreadyExistsException e) {
+                    logFile = indexDir.resolve(INDEX_LOG_PREFIX + timestamp + "-" + suffix++ + ".log");
+                }
+            }
+            writer = logWriter;
+            write("STARTED");
+        }
+
+        private synchronized void write(String message) {
+            try {
+                writer.write(DateTimeFormatter.ISO_INSTANT.format(Instant.now()));
+                writer.write(" ");
+                writer.write(message);
+                writer.newLine();
+            } catch (IOException e) {
+                throw new UncheckedIOException("Failed to write indexing log", e);
+            }
+        }
+
+        @Override
+        public void onStart(Path folder) {
+            write("Folder: " + folder);
+            delegate.onStart(folder);
+        }
+
+        @Override
+        public void onFile(String relativePath, IndexAction action) {
+            write(action + " " + relativePath);
+            delegate.onFile(relativePath, action);
+        }
+
+        @Override
+        public void onError(String relativePath, Exception error) {
+            StringWriter trace = new StringWriter();
+            error.printStackTrace(new PrintWriter(trace));
+            write("ERROR " + relativePath + System.lineSeparator() + trace);
+            delegate.onError(relativePath, error);
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return delegate.isCancelled();
+        }
+
+        @Override
+        public void onFinish(IndexStats stats) {
+            write("FINISHED " + stats);
+            delegate.onFinish(stats);
+        }
+
+        @Override
+        public void onCancel(IndexStats stats) {
+            write("CANCELLED " + stats);
+            delegate.onCancel(stats);
+        }
+
+        void onFatal(Throwable error) {
+            StringWriter trace = new StringWriter();
+            error.printStackTrace(new PrintWriter(trace));
+            write("FATAL ERROR" + System.lineSeparator() + trace);
+        }
+
+        @Override
+        public synchronized void close() throws IOException {
+            writer.close();
         }
     }
 

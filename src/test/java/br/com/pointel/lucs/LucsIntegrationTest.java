@@ -51,6 +51,38 @@ class LucsIntegrationTest {
     }
 
     @Test
+    void shouldSaveTimestampedLogForEachIndexingRun() throws Exception {
+        Files.writeString(tempDir.resolve("document.txt"), "searchable content");
+
+        Lucs.indexFolder(tempDir);
+        Lucs.indexFolder(tempDir);
+
+        Path indexDir = tempDir.resolve(Lucs.INDEX_DIR_NAME);
+        List<Path> logs;
+        try (var files = Files.list(indexDir)) {
+            logs = files.filter(path -> path.getFileName().toString().startsWith(Lucs.INDEX_LOG_PREFIX))
+                    .filter(path -> path.getFileName().toString().endsWith(".log"))
+                    .toList();
+        }
+
+        assertEquals(2, logs.size());
+        assertTrue(logs.stream().allMatch(path -> path.getFileName().toString()
+                .matches("indexing-\\d{8}-\\d{6}-\\d{3}(?:-\\d+)?\\.log")));
+        StringBuilder allLogs = new StringBuilder();
+        int finishedRuns = 0;
+        for (Path log : logs) {
+            String contents = Files.readString(log);
+            allLogs.append(contents);
+            if (contents.contains("FINISHED IndexStats")) {
+                finishedRuns++;
+            }
+        }
+        assertTrue(allLogs.toString().contains("CREATED document.txt"));
+        assertTrue(allLogs.toString().contains("UNCHANGED document.txt"));
+        assertEquals(2, finishedRuns);
+    }
+
+    @Test
     @EnabledOnOs(OS.WINDOWS)
     void shouldHideExistingIndexDirectoryWhenReindexing() throws Exception {
         Files.writeString(tempDir.resolve("document.txt"), "searchable content");

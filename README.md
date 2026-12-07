@@ -103,6 +103,8 @@ If an individual file or directory cannot be read, its error is printed and
 indexing continues with accessible files. Existing entries under inaccessible
 paths are retained for a later run.
 The command reports counts for each successfully processed category.
+Each run also saves a timestamped `indexing-*.log` file in the folder's `.lucs`
+directory, including per-file outcomes and any errors.
 
 HTML (`.htm` and `.html`) is indexed as text, without markup, scripts, or styles;
 character references are decoded. For every format, sequences matching Java's
