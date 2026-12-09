@@ -433,7 +433,7 @@ public class LucsGUI extends JFrame {
             if (!java.nio.file.Files.exists(folder.resolve(Lucs.INDEX_DIR_NAME).resolve(Lucs.DB_FILE_NAME))) {
                 notIndexed.add(folder);
             } else {
-                searchFolder(folder, text, keys, folders.size() > 1);
+                searchFolder(folder, text, keys);
             }
         }
         if (!notIndexed.isEmpty()) {
@@ -446,7 +446,7 @@ public class LucsGUI extends JFrame {
         return String.join("\n", folders.stream().map(Path::toString).toList());
     }
 
-    private void searchFolder(Path folder, String text, String[] keys, boolean multipleFolders) {
+    private void searchFolder(Path folder, String text, String[] keys) {
         startWorker(new SwingWorker<List<Lucs.SearchResult>, Void>() {
             @Override
             protected List<Lucs.SearchResult> doInBackground() throws Exception {
@@ -461,7 +461,7 @@ public class LucsGUI extends JFrame {
                         JOptionPane.showMessageDialog(LucsGUI.this, "No files found in " + folder + ".",
                                 "No results for: " + text, JOptionPane.INFORMATION_MESSAGE);
                     } else {
-                        showResults(results, text, folder, keys, multipleFolders);
+                        showResults(results, text, folder, keys);
                     }
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
@@ -480,14 +480,14 @@ public class LucsGUI extends JFrame {
     }
 
     private void showResults(
-            List<Lucs.SearchResult> firstPage, String query, Path folder, String[] keys, boolean multipleFolders) {
+            List<Lucs.SearchResult> firstPage, String query, Path folder, String[] keys) {
         List<Lucs.SearchResult> loaded = new ArrayList<>();
         DefaultListModel<String> resultModel = new DefaultListModel<>();
         int firstPageSize = Math.min(firstPage.size(), SEARCH_PAGE_SIZE);
         for (int i = 0; i < firstPageSize; i++) {
             addResult(firstPage.get(i), folder, loaded, resultModel);
         }
-        JFrame resultsWindow = new JFrame("Search: " + query + (multipleFolders ? " - " + folder : ""));
+        JFrame resultsWindow = new JFrame(formatSearchTitle(query, folder));
         JList<String> view = createResultList(
                 resultModel,
                 loaded,
@@ -515,6 +515,11 @@ public class LucsGUI extends JFrame {
         resultsWindow.pack();
         WindowConfig.track(resultsWindow, "results");
         resultsWindow.setVisible(true);
+    }
+
+    static String formatSearchTitle(String query, Path folder) {
+        Path folderName = folder.getFileName();
+        return "Search \"" + query + "\" on " + (folderName == null ? folder : folderName);
     }
 
     static JList<String> createResultList(

@@ -101,6 +101,15 @@ class LucsGUIWorkerTest {
     }
 
     @Test
+    void searchResultsTitleIncludesTheSearchedFolderName() {
+        Path folder = tempDir.resolve("Documentos").resolve("Cartório");
+
+        assertEquals("Search \"key1 key2\" on Cartório", LucsGUI.formatSearchTitle("key1 key2", folder));
+        assertEquals("Search \"key1 key2\" on D:\\",
+                LucsGUI.formatSearchTitle("key1 key2", Path.of("D:\\")));
+    }
+
+    @Test
     @EnabledOnOs(OS.WINDOWS)
     void formatsWindowsFolderPathsFromLeafToDrive() {
         assertEquals(
